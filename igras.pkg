@@ -1,6 +1,6 @@
 v 3
 d iGRAS: Imputation-Initialized Generalized RAS
-d Version 1.0.0. Requires Stata 16 and tmpinvi 2.1.0 for estimation.
+d Version 1.0.2. Requires Stata 16 and tmpinvi 2.1.0 for estimation.
 d Distribution-Date: 20261215
 f igras.ado
 f igras.sthlp

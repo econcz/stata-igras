@@ -1,4 +1,6 @@
-* Run in an empty session and scratch directory with igras and stock tmpinvi on adopath.
+* CERTIFICATION FILE for igras 1.0.2
+* (run in an empty session and a scratch directory with igras and stock
+* tmpinvi on the adopath)
 version 16.0
 clear
 set more off
@@ -52,7 +54,8 @@ forvalues i=1/4 {
 		assert abs(C[1,`k'])<=1e-12*size
 		scalar gap = max(gap,abs(C[1,`k']))
 	}
-	display "FIXTURE `i' " %23.16e cell " " %23.16e gap " " %23.16e r(error) " " r(iterations)
+	display "FIXTURE `i' " %23.16e cell " " %23.16e gap " " %23.16e ///
+		r(error) " " r(iterations)
 	assert cell<2e-11 & r(error)<=1e-12 & mreldif(A`i',original)==0
 }
 matrix tiny = (1e-14)
@@ -92,7 +95,8 @@ igras_balance A, brow(zero) bcol(bc)
 assert r(error)<1e-12
 matrix br = (4\15)
 matrix bc = (5,12,2)
-igras_balance A3, brow(br) bcol(bc) lower(. . . . 12 .) upper(. . . . 12 .) tol(1e-12)
+igras_balance A3, brow(br) bcol(bc) lower(. . . . 12 .) ///
+	upper(. . . . 12 .) tol(1e-12)
 assert el(r(X),2,2)==12 & mreldif(r(X),B3)<1e-11
 
 * Cancellation: small cells, transposition, and subtraction of fixed cells.
@@ -203,7 +207,8 @@ foreach s in 1 2097152 33554432 -2097152 {
 matrix A = (1099511627776,5,-1099511627776)
 matrix br = (8)
 matrix bc = (1099511627776,8,-1099511627776)
-igras_balance A, brow(br) bcol(bc) lower(1099511627776 . -1099511627776) upper(1099511627776 . -1099511627776)
+igras_balance A, brow(br) bcol(bc) lower(1099511627776 . -1099511627776) ///
+	upper(1099511627776 . -1099511627776)
 assert r(iterations)==1 & r(seed_error)==.375 & el(r(X),1,2)==8
 matrix A = (74954.5,74954.5,-599636 \ 74954,74954,-599632)
 matrix br = (0,0)
@@ -233,7 +238,8 @@ assert r(seed_error)==2^(-33) & r(iterations)==1 & r(error)==0
 capture igras_balance A, brow(A) bcol(b) tol(`tol')
 assert _rc==459
 local bound 1.1641532182693484e-10
-capture igras_balance A, brow(b) bcol(b) tol(`tol') lower(`bound') upper(`bound')
+capture igras_balance A, brow(b) bcol(b) tol(`tol') lower(`bound') ///
+	upper(`bound')
 assert _rc==459
 * A rounded product can also hide a strict violation: 5 * double(.3) < 1.5.
 matrix A = (-3.5)
@@ -301,7 +307,8 @@ foreach engine in l2 python {
 	matrix S = e(X)
 	igras_balance S, brow(br) bcol(bc) tolerance(1e-12)
 	matrix H = r(X)
-	quietly igras full, `opts' grastolerance(1e-12) grasiterations(1000) get(y`engine') double
+	quietly igras full, `opts' grastolerance(1e-12) grasiterations(1000) ///
+		get(y`engine') double
 	assert mreldif(S,e(X_seed))<1e-12 & mreldif(H,e(X))<1e-12
 	mkmat y`engine'1 y`engine'2 y`engine'3, matrix(Y)
 	assert mreldif(Y,e(X))==0 & e(gras_error)<=1e-12 & e(gras_iterations)>0
@@ -320,7 +327,8 @@ foreach engine in l2 python {
 		}
 	}
 	assert seederr<1e-10 & cell<1e-10
-	display "ANALYTIC `engine' " %15.8e seederr " " %15.8e cell " " %15.8e e(gras_error)
+	display "ANALYTIC `engine' " %15.8e seederr " " %15.8e cell " " %15.8e ///
+		e(gras_error)
 }
 clear
 set obs 5
@@ -331,7 +339,8 @@ generate double p3 = cond(_n==2,3,.)
 matrix bc = (5.4,-6.1,1.1)
 foreach engine in l2 python {
 	foreach model in "full" "3 3" {
-		local spec `model' if _n!=3 in 2/4, brow(rv) bcol(bc) ival(p1 p2 p3) `engine'
+		local spec `model' if _n!=3 in 2/4, brow(rv) bcol(bc) ///
+			ival(p1 p2 p3) `engine'
 		quietly tmpinvi `spec'
 		matrix S = e(X)
 		scalar residual = e(check_residual)
@@ -339,7 +348,8 @@ foreach engine in l2 python {
 		matrix H = r(X)
 		quietly igras `spec' grastol(1e-12) get(p1 p2 p3) update double
 		assert mreldif(S,e(X_seed))<1e-11 & mreldif(H,e(X))<1e-11
-		assert e(gras_iterations)>0 & e(gras_converged)==1 & e(gras_error)<=1e-12
+		assert e(gras_iterations)>0 & e(gras_converged)==1 & ///
+			e(gras_error)<=1e-12
 		assert e(check_residual)==residual & e(sample)==inlist(_n,2,4)
 		assert p3==3 & p1==4 in 2
 		assert abs(p3-el(H,2,3))<1e-10 in 4
@@ -375,17 +385,20 @@ forvalues j=2/4 {
 scalar lo = ".25 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
 scalar hi = ".25 . . . . . . . . . . . . . . ."
 foreach engine in l2 python {
-	quietly igras full, `engine' brow(d) bcol(c) ival(prior*) ilower(lo) iupper(hi)
+	quietly igras full, `engine' brow(d) bcol(c) ival(prior*) ilower(lo) ///
+		iupper(hi)
 	assert el(e(X),1,1)==.25 & e(gras_error)<=1e-10
 	quietly igras full, `engine' brow(d) bcol(c) lower(0) exactdiagonal
 	forvalues i=1/4 {
 		assert el(e(X),`i',`i')==0
 	}
-	quietly bysort group: igras full, brow(t) bcol(t) `engine' get(y`engine') double
+	quietly bysort group: igras full, brow(t) bcol(t) `engine' ///
+		get(y`engine') double
 	assert abs(y`engine'1-.5)<1e-12 & abs(y`engine'2-.5)<1e-12
 	assert e(sample)==(group==2)
 	quietly replace y`engine'1=-9
-	quietly igras full if group==1, brow(t) bcol(t) `engine' get(y`engine') replace
+	quietly igras full if group==1, brow(t) bcol(t) `engine' ///
+		get(y`engine') replace
 	assert abs(y`engine'1-cond(group==1,.5,-9))<1e-10
 }
 foreach opt in symmetric i(2) j(2) slackvars(t) z(d) grastol(0) grasiter(0) {
@@ -404,7 +417,8 @@ assert _rc==459
 capture confirm variable bad1
 assert _rc==111
 program drop igras_cert_flag
-quietly igras full, alpha(1) brow(total) bcol(t) preestimation(generate double total=1) get(out)
+quietly igras full, alpha(1) brow(total) bcol(t) ///
+	preestimation(generate double total=1) get(out)
 assert "`e(seed_cmd)'"=="tmpinvl2" & e(gras_iterations)==0
 capture confirm variable total
 assert _rc==111
@@ -414,12 +428,14 @@ program define igras_cert_targets
 	matrix changed = (2,2,2,2)
 end
 matrix changed = (1,1,1,1)
-quietly igras full, l2 brow(t) bcol(changed) postestimation(igras_cert_targets) get(snap) double
+quietly igras full, l2 brow(t) bcol(changed) ///
+	postestimation(igras_cert_targets) get(snap) double
 assert el(changed,1,1)==2 & t==1
 assert e(gras_iterations)==0 & abs(snap1-.25)<1e-12
 program drop igras_cert_targets
 
-* Multiple blocks: postestimation sees each seed model, GRAS only the last table.
+* Multiple blocks: postestimation sees each seed model, GRAS only the last
+* table.
 forvalues j=1/4 {
 	generate double soft`j' = cond(_n==1,.4,.)
 }
@@ -451,7 +467,8 @@ matrix A = (4,-1,3 \ 1,-5,-2)
 matrix W = (8,-.25,6 \ .5,-5,-4)
 igras_balance A, brow(pr) bcol(pc) tolerance(1e-12)
 matrix H = r(X)
-igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12) get(b) double
+igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12) ///
+	get(b) double
 assert mreldif(e(X),H)==0 & mreldif(e(X_seed),A)==0 & mreldif(e(X),W)<1e-10
 assert "`e(seed_cmd)'"=="none" & "`e(cmd)'"=="igras" & e(sample)==(w==1)
 assert b1==el(H,_n,1) if w
@@ -462,7 +479,8 @@ foreach opt in reduced(1) l2 python {
 	capture igras, `opt'
 	assert _rc==198
 }
-foreach opt in l2 python r(1) alpha(1) i(1) j(1) update preestimation(display) postestimation(display) {
+foreach opt in l2 python r(1) alpha(1) i(1) j(1) update ///
+	preestimation(display) postestimation(display) {
 	capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3) `opt'
 	assert _rc==198 & "`e(cmd)'"==""
 }
@@ -494,7 +512,8 @@ foreach t in 1e-10 1e-12 {
 	scalar k = r(iterations)
 	scalar gap = r(row_error)
 	log close missed
-	mata: st_numscalar("hit", any(strpos(cat("`warnlog'"),"misses its target"):>0))
+	mata: st_numscalar("hit", ///
+		any(strpos(cat("`warnlog'"),"misses its target"):>0))
 	if "`t'"=="1e-10" assert hit & k==0 & mreldif(H,small)==0
 	else assert !hit & gap<1e-6
 }

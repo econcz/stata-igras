@@ -1,6 +1,22 @@
-*! version 1.0.0  15dec2026
+*! version 1.0.2  15dec2026  I I Bolotov
 program define igras, eclass byable(recall)
 	version 16.0
+	/*
+		igras estimates Imputation-Initialized Generalized RAS (iGRAS). Stage 1
+		fits the incomplete table once with tmpinvi (backend tmpinvl2 or
+		tmpinv); stage 2 balances the whole fitted table to the row and column
+		totals with igras_balance, the generalized RAS method of Temurshoev,
+		Miller and Bouwmeester (2013), which keeps zeros and signs. With
+		noimpute, stage 1 is skipped and the complete table in ival() is
+		balanced directly (pure GRAS).
+
+		The stage 1 results of tmpinvi stay in e(); the seed, the balanced
+		table and the GRAS diagnostics are added as e(X_seed), e(X) and
+		e(gras_*).
+
+		Author: Ilya Bolotov, MBA, Ph.D.
+		Date: 15 December 2026
+	*/
 	tempname seed fit info
 	// noimpute always asks for an estimation, even if the margins are missing.
 	if replay() & !ustrregexm(`"`0'"', "b(row|col)[(]|(^|[ ,])noimp") {
@@ -61,12 +77,14 @@ program define _igras_estimate, eclass
 		noIMPute *]
 	if (`"`i'"'!="" & real(`"`i'"')!=1) | (`"`j'"'!="" & real(`"`j'"')!=1) ///
 		| "`slackvars'`z'`symmetric'"!="" {
-		di as err "iGRAS requires ungrouped equality margins; no Z() or symmetric"
+		di as err "iGRAS requires ungrouped equality margins; " ///
+			"no Z() or symmetric"
 		exit 198
 	}
 	if "`impute'"!="" & (!inlist(`"`anything'"',"","full") |            ///
 		trim(`"`preestimation'`postestimation'`i'`j'`update'"')!="") {
-		di as err "noimpute does not accept blocks, i(), j(), update, preestimation() or postestimation()"
+		di as err "noimpute does not accept blocks, i(), j(), update, " ///
+			"preestimation() or postestimation()"
 		exit 198
 	}
 	// Keep the decimal literal intact: syntax's real option shortens it.
@@ -126,7 +144,8 @@ program define _igras_estimate, eclass
 		foreach v of local ival {
 			quietly count if `es' & missing(`v')
 			if r(N) {
-				di as err "noimpute requires a complete table; `v' has missing values"
+				di as err "noimpute requires a complete table; " ///
+					"`v' has missing values"
 				exit 416
 			}
 		}
@@ -137,7 +156,8 @@ program define _igras_estimate, eclass
 	}
 	else {
 		di as txt "Stage 1: TMPinvi seed (before balancing)"
-		tmpinvi `anything' `if' `in', brow(`brow') bcol(`bcol') `constraints' `options'
+		tmpinvi `anything' `if' `in', brow(`brow') bcol(`bcol')      ///
+			`constraints' `options'
 		local backend `e(cmd)'
 		matrix `seed' = e(X)
 		mata: st_local("bad", strofreal(any(st_matrix("e(replaced)"):!=0)))
@@ -159,13 +179,15 @@ program define _igras_estimate, eclass
 			exit 198
 		}
 		if `n'==1 {
-			mata: st_local("get", invtokens("`get'" :+ strofreal(1..cols(st_matrix("`fit'")))))
+			mata: st_local("get", invtokens("`get'" :+                ///
+				strofreal(1..cols(st_matrix("`fit'")))))
 		}
 		if `group'>1 & "`update'`replace'"=="" local update update
 		quietly keep if `es'
 		tempname solution
 		mata: `solution' = st_matrix("`fit'")
-		capture noisily getmata (`get')=`solution', `double' `update' `replace' `force'
+		capture noisily getmata (`get')=`solution', `double' `update' ///
+			`replace' `force'
 		local rc = _rc
 		mata: mata drop `solution'
 		if `rc' exit `rc'
@@ -200,8 +222,10 @@ program define _igras_post, eclass
 	ereturn local cmd igras
 	ereturn local title Imputation-Initialized Generalized RAS
 	local stage = cond("`backend'"=="none","","Stage 2: ")
+	if "`backend'"!="none" di
 	di as txt "`stage'GRAS converged in " as res e(gras_iterations) ///
-		as txt " sweeps; max scaled margin error " as res e(gras_seed_error) ///
+		as txt " sweeps; max scaled margin error "                   ///
+		as res e(gras_seed_error)                                      ///
 		as txt " -> " as res e(gras_error)
 	di as txt "Final max absolute errors: rows " as res e(gras_row_error) ///
 		as txt ", columns " as res e(gras_col_error)

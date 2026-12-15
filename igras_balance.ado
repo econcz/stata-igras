@@ -1,6 +1,19 @@
-*! version 1.0.0  15dec2026
+*! version 1.0.2  15dec2026  I I Bolotov
 program define igras_balance, rclass
 	version 16.0
+	/*
+		igras_balance balances a complete, finite, signed matrix to row and
+		column totals by generalized RAS (GRAS; Temurshoev, Miller and
+		Bouwmeester, 2013): in each row and column, positive cells are
+		multiplied and negative cells divided by one factor, so that zeros
+		and signs are kept. Equal finite bounds and an exact zero diagonal fix
+		cells; other bounds are checked, never clipped. A row or column is
+		accepted when its unrounded gap is at most tolerance() times the
+		largest of 1, its target and its largest free cell.
+
+		Author: Ilya Bolotov, MBA, Ph.D.
+		Date: 15 December 2026
+	*/
 	syntax name(name=seed) [if] [in], BROW(string) BCOL(string)            ///
 		[TOLerance(string) ITERations(integer 1000) EXACTdiagonal          ///
 		 LOWERbound(string) UPPERbound(string)]
@@ -8,8 +21,10 @@ program define igras_balance, rclass
 	// A real-valued syntax option would round the user's decimal macro.
 	if `"`tolerance'"'=="" local tolerance 1e-10
 	confirm number `tolerance'
-	if !inrange(`iterations',1,2147483647) | real("`tolerance'")<=0 | real("`tolerance'")>=1 {
-		di as err "GRAS requires positive iterations() and tolerance() in (0,1)"
+	if !inrange(`iterations',1,2147483647) | real("`tolerance'")<=0 | ///
+		real("`tolerance'")>=1 {
+		di as err "GRAS requires positive iterations() and " ///
+			"tolerance() in (0,1)"
 		exit 198
 	}
 	tempname browmat bcolmat x info
@@ -40,7 +55,8 @@ program define igras_balance, rclass
 	matrix `x' = `seed'
 	mata: _igras_fit("`x'", "`browmat'", "`bcolmat'", "`info'", ///
 		strtoreal(st_local("tolerance")), `iterations', "`exactdiagonal'"!="")
-	matrix colnames `info' = converged iterations seed_error row_error col_error error
+	matrix colnames `info' = converged iterations seed_error row_error ///
+		col_error error
 	local j 0
 	foreach s in converged iterations seed_error row_error col_error error {
 		local ++j
@@ -57,7 +73,8 @@ mata set matastrict on
 // Terms of |gap| - tol*scale when the two rounded values tie. Dekker's
 // split gives the exact product as hi + lo. Powers of two protect both
 // the split and its low part at the limits of the double exponent range.
-real rowvector _igras_boundary(real rowvector parts, real scalar tol, real scalar scale)
+real rowvector _igras_boundary(real rowvector parts, real scalar tol,
+                               real scalar scale)
 {
 	real scalar up, a, b, t, ah, al, bh, bl, hi, lo, p128, p256
 	if (scale==1) return((parts,-tol))
@@ -80,8 +97,8 @@ real rowvector _igras_boundary(real rowvector parts, real scalar tol, real scala
 
 // Grow a FastTwoSum expansion for each row. Neither a fixed precision
 // accumulator nor subtraction after rounding the sum protects every gap.
-real colvector _igras_rowsum(real matrix a, | real scalar tol, real colvector scale,
-                             real colvector ok)
+real colvector _igras_rowsum(real matrix a, | real scalar tol,
+                             real colvector scale, real colvector ok)
 {
 	real colvector totals
 	real rowvector parts, boundary, v
@@ -140,7 +157,8 @@ real colvector _igras_rowsum(real matrix a, | real scalar tol, real colvector sc
 			cutoff = tol*scale[row]
 			ok[row] = abs(hi)<cutoff
 			if (abs(hi)==cutoff) {
-				boundary = _igras_boundary(sign(hi):*parts[1..n],tol,scale[row])
+				boundary = _igras_boundary(sign(hi):*parts[1..n],tol,
+				                           scale[row])
 				ok[row] = _igras_rowsum(boundary)<=0
 			}
 		}
@@ -155,7 +173,8 @@ void _igras_support(real colvector p, real colvector n, real colvector b)
 	if (hasmissing((p,n,b))) exit(504)
 	if (any(((p:==0) :& (b:>=0) :& ((n:>0) :| (b:>0))) :|
 	        ((n:==0) :& (b:<=0) :& ((p:>0) :| (b:<0))))) {
-		errprintf("GRAS: residual target incompatible with free-cell signs or zeros\n")
+		errprintf("GRAS: residual target incompatible with " +
+		          "free-cell signs or zeros\n")
 		exit(459)
 	}
 }
@@ -305,7 +324,8 @@ void _igras_fit(string scalar xname, string scalar br, string scalar bc,
                 real scalar exact)
 {
 	real matrix x, lo, hi, fixed, f, P, N, y, Pt, Nt, previous, forced
-	real colvector r, c, u, v, dr, dc, sr, sc, errors, rok, cok, nr, nc, cg, shared
+	real colvector r, c, u, v, dr, dc, sr, sc, errors, rok, cok, nr, nc
+	real colvector cg, shared
 	real scalar m, p, k, rowerr, colerr, initial, gap, compatible, leaves, tiny
 	real scalar i
 	real colvector t, missed
@@ -401,14 +421,17 @@ void _igras_fit(string scalar xname, string scalar br, string scalar bc,
 	rowerr = max(errors[1..m])
 	colerr = max(errors[(m+1)..(m+p)])
 	if (k>limit) {
-		errprintf("GRAS: no convergence in %g sweeps at tolerance %g (error %g)\n",
+		errprintf("GRAS: no convergence in %g sweeps at tolerance %g " +
+		          "(error %g)\n",
 		          limit,tol,gap)
-		errprintf("max row/column gaps %g, %g; allow more sweeps or a looser tolerance\n",
+		errprintf("max row/column gaps %g, %g; allow more sweeps or " +
+		          "a looser tolerance\n",
 		          rowerr,colerr)
 		exit(430)
 	}
 	if (any((lo:<.) :& (y:<lo)) | any(y:>hi)) {
-		errprintf("GRAS: balancing would violate a cell bound; no table posted\n")
+		errprintf("GRAS: balancing would violate a cell bound; " +
+		          "no table posted\n")
 		exit(459)
 	}
 	// The table is accepted, but a nonzero target is missed by its own size.
@@ -418,7 +441,8 @@ void _igras_fit(string scalar xname, string scalar br, string scalar bc,
 		i = selectindex(missed)[1]
 		printf("{txt}Warning: GRAS %s %g misses its target %g by %g\n",
 		       (i<=m ? "row" : "column"), (i<=m ? i : i-m), t[i], errors[i])
-		printf("{txt}(nonzero targets missed by at least their own size: %g);\n", sum(missed))
+		printf("{txt}(nonzero targets missed by at least their own " +
+		       "size: %g);\n", sum(missed))
 		printf("{txt}tighten the tolerance if such totals matter\n")
 	}
 	// Replace only the cells of the private copy, retaining both stripes.
