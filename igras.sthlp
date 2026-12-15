@@ -262,6 +262,35 @@ sweeps are independent of the solver's {cmd:tolerance()} and
 {cmd:iterationlimit()}.
 
 {pstd}
+{bf:Relation to RAS and iterative proportional fitting.} For a nonnegative
+seed, GRAS reduces to the classical RAS method of input-output analysis
+(Stone 1961; Bacharach 1970), which is the same algorithm as iterative
+proportional fitting (IPF) in statistics (Deming and Stephan 1940). The
+solution is then the biproportional table diag({bf:r}) {bf:A} diag({bf:s}):
+it minimizes the Kullback-Leibler divergence from the seed subject to the
+totals and preserves every cross-product (odds) ratio of the seed. Classical
+RAS fails for tables with negative entries, such as changes in inventories,
+net taxes on products, subsidies and the balancing items of social
+accounting matrices; Junius and Oosterhaven (2003) generalized it by
+treating the positive and negative parts separately, and Temurshoev, Miller
+and Bouwmeester (2013) gave the closed-form multipliers used here.
+{cmd:igras} adds a first stage: classical RAS and GRAS need a complete seed,
+whereas {cmd:igras} estimates the missing cells by TMPinvi from the totals
+and the observed cells before balancing.
+
+{pstd}
+{bf:Applications.} Typical uses are the updating of input-output tables and
+social accounting matrices to the totals of a later year (pure GRAS with the
+base-year table as the seed); the completion of partially observed supply
+and use tables, regional tables and bilateral trade matrices; the
+regionalization or disaggregation of a national table; and the adjustment of
+contingency tables to known marginal distributions (raking). Pure GRAS is
+appropriate when a complete and trusted seed is available and only the
+totals have changed; the imputation stage is appropriate when cells are
+missing. In either case the balanced table reproduces the totals; its
+quality depends on the quality of the seed.
+
+{pstd}
 {bf:Zeros, signs, fixed cells and bounds.} A zero cell of the seed stays
 zero, and free cells keep their signs. Equal finite bounds and
 {cmd:exactdiagonal} fix cells in both stages; other bounds are checked on
@@ -343,6 +372,36 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:. igras, noimpute brow(br) bcol(bc) ival(a1 a2 a3) }{...}
 {cmd:lowerbound(. . 6 . . .) upperbound(. . 6 . . .)}
         {cmd:. matrix list e(X)}
+
+        * industry by race of never-married (seed) and married women
+        {cmd:. sysuse nlsw88, clear}
+        {cmd:. quietly tabulate industry race if married==0, matcell(S)}
+        {cmd:. quietly tabulate industry race if married==1, matcell(T)}
+        {cmd:. matrix br = T*J(colsof(T),1,1)}
+        {cmd:. matrix bc = J(1,rowsof(T),1)*T}
+
+        * pure GRAS (here classical RAS): S rebalanced to the totals of T
+        {cmd:. igras_balance S, brow(br) bcol(bc)}
+        {cmd:. matrix list r(X), format(%7.2f)}
+
+        * imputation: four cells of T unknown, counts nonnegative
+        {cmd:. clear}
+        {cmd:. svmat double T, names(t)}
+        {cmd:. replace t1 = . in 4/5}
+        {cmd:. replace t2 = . in 4/5}
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(t1 t2 t3) r(1) lowerbound(0)}
+        {cmd:. matrix list e(X), format(%7.2f)}
+
+{pstd}
+In the {cmd:nlsw88} example, the balanced table has the industry and race
+totals of the married women and the odds ratios of the never-married women;
+zero cells of the seed remain zero, so a row whose seed has a single nonzero
+cell receives its whole total in that cell. In the imputation, the four
+unknown cells (industries 4 and 5, white and black) are estimated as 128,
+74, 46 and 0 against the observed 139, 63, 35 and 11: the totals and the
+observed cells are reproduced, and {cmd:lowerbound(0)} keeps the estimates
+nonnegative, but the interaction within the block is not identified by the
+totals alone.
 
 {pstd}
 In the first example the two missing estimates are 1.1 and -2 before
@@ -464,6 +523,9 @@ many thousands of sweeps.{p_end}
 account of imputation and GRAS, a worked example, runnable examples,
 stored results, messages and limitations.{p_end}
 {p 8 10 2}
+- Sections on the relation to RAS and IPF and on applications, and an
+example with the {cmd:nlsw88} data.{p_end}
+{p 8 10 2}
 - Code wrapped at 79 columns; comments in US English.{p_end}
 
 {title:Author}
@@ -486,6 +548,24 @@ Bolotov, I. (2026). IGRAS: Stata module for Imputation-Initialized
 Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A note on the
     GRAS method. Economic Systems Research, 25(3), 361-367. Available from
     {browse "https://doi.org/10.1080/09535314.2012.746645"}.
+
+{p 8 8 2}
+Bacharach, M. (1970). Biproportional Matrices and Input-Output Change.
+    Cambridge University Press.
+
+{p 8 8 2}
+Deming, W. E., & Stephan, F. F. (1940). On a least squares adjustment of a
+    sampled frequency table when the expected marginal totals are known. The
+    Annals of Mathematical Statistics, 11(4), 427-444.
+
+{p 8 8 2}
+Junius, T., & Oosterhaven, J. (2003). The solution of updating or
+    regionalizing a matrix with both positive and negative entries. Economic
+    Systems Research, 15(1), 87-96.
+
+{p 8 8 2}
+Stone, R. (1961). Input-Output and National Accounts. Organisation for
+    European Economic Co-operation.
 
 {p 8 8 2}
 Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step

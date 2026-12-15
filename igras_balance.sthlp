@@ -223,6 +223,17 @@ totals match exactly.
         {cmd:. capture noisily igras_balance S, brow(br) bcol(bc) }{...}
 {cmd:lowerbound(0) upperbound(5)}
 
+        * industry by race of never-married (seed) and married women
+        {cmd:. sysuse nlsw88, clear}
+        {cmd:. quietly tabulate industry race if married==0, matcell(S)}
+        {cmd:. quietly tabulate industry race if married==1, matcell(T)}
+        {cmd:. matrix br = T*J(colsof(T),1,1)}
+        {cmd:. matrix bc = J(1,rowsof(T),1)*T}
+
+        * pure GRAS (here classical RAS): S rebalanced to the totals of T
+        {cmd:. igras_balance S, brow(br) bcol(bc)}
+        {cmd:. matrix list r(X), format(%7.2f)}
+
         * precision: a small total of large cells
         {cmd:. matrix L  = (1e6, -1e6 \ 2, 3)}
         {cmd:. matrix br = (1 \ 5)}
@@ -354,6 +365,24 @@ messages.{p_end}
 Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A note on the
     GRAS method. Economic Systems Research, 25(3), 361-367. Available from
     {browse "https://doi.org/10.1080/09535314.2012.746645"}.
+
+{p 8 8 2}
+Bacharach, M. (1970). Biproportional Matrices and Input-Output Change.
+    Cambridge University Press.
+
+{p 8 8 2}
+Deming, W. E., & Stephan, F. F. (1940). On a least squares adjustment of a
+    sampled frequency table when the expected marginal totals are known. The
+    Annals of Mathematical Statistics, 11(4), 427-444.
+
+{p 8 8 2}
+Junius, T., & Oosterhaven, J. (2003). The solution of updating or
+    regionalizing a matrix with both positive and negative entries. Economic
+    Systems Research, 15(1), 87-96.
+
+{p 8 8 2}
+Stone, R. (1961). Input-Output and National Accounts. Organisation for
+    European Economic Co-operation.
 
 {pstd}
 For incomplete tables see {helpb igras}.
