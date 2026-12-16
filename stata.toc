@@ -1,3 +1,0 @@
-v 3
-d iGRAS for Stata
-p igras Imputation-Initialized Generalized RAS and standalone signed balancing
