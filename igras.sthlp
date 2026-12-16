@@ -338,7 +338,7 @@ rounding. Accounting balance does not establish predictive accuracy.
 {marker examples}{...}
 {title:Examples}
 
-        * a 2 x 3 table: two cells unknown (missing), the others observed
+        * Quick start: a 2 x 3 table, two cells unknown (missing)
         {cmd:. clear}
         {cmd:. input double(p1 p2 p3)}
         {cmd:  2.59 -2.53 3.59}
@@ -346,52 +346,94 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:  end}
         {cmd:. matrix br = (8.9 \ -6.2)}
         {cmd:. matrix bc = (5.4, -6, 3.3)}
-
-        * impute (L2, one refinement) and balance at a tight tolerance
         {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) grastol(1e-12)}
         {cmd:. matrix list e(X_seed)}
         {cmd:. matrix list e(X)}
-        {cmd:. display e(gras_iterations), e(gras_row_error), e(gras_col_error)}
 
-        * export the balanced table, keeping the observed cells (update)
-        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) get(p) update}
-        {cmd:. list}
-
-        * pure GRAS: rebalance a complete table to new totals
-        {cmd:. clear}
-        {cmd:. input double(a1 a2 a3)}
-        {cmd:  4 -1  3}
-        {cmd:  1 -5 -2}
-        {cmd:  end}
+        * 1. Pure GRAS: rebalancing a complete table
+        {cmd:. matrix A  = (4, -1, 3 \ 1, -5, -2)}
         {cmd:. matrix br = (13.75 \ -8.5)}
         {cmd:. matrix bc = (8.5, -5.25, 2)}
+        {cmd:. igras_balance A, brow(br) bcol(bc)}
+        {cmd:. matrix list r(X)}
+        {cmd:. clear}
+        {cmd:. svmat double A, names(a)}
         {cmd:. igras, noimpute brow(br) bcol(bc) ival(a1 a2 a3)}
         {cmd:. matrix list e(X)}
 
-        * a fixed cell (row 1, column 3 = 6) and bounds
-        {cmd:. igras, noimpute brow(br) bcol(bc) ival(a1 a2 a3) }{...}
-{cmd:lowerbound(. . 6 . . .) upperbound(. . 6 . . .)}
+        * 2. Fixed cells, an exact zero diagonal and bounds
+        {cmd:. matrix S  = (1, 2, 3 \ 4, 1, 1 \ 2, 5, 1)}
+        {cmd:. matrix br = (7 \ 6 \ 9)}
+        {cmd:. matrix bc = (8, 9, 5)}
+        {cmd:. igras_balance S, brow(br) bcol(bc) }{...}
+{cmd:lowerbound(. . 3 . . . . . .) upperbound(. . 3 . . . . . .)}
+        {cmd:. matrix list r(X)}
+        {cmd:. igras_balance S, brow(br) bcol(bc) exactdiagonal}
+        {cmd:. matrix list r(X)}
+        {cmd:. capture noisily igras_balance S, brow(br) bcol(bc) }{...}
+{cmd:lowerbound(0) upperbound(5)}
+
+        * 3. Precision: small totals of large cells
+        {cmd:. matrix L  = (1e6, -1e6 \ 2, 3)}
+        {cmd:. matrix br = (1 \ 5)}
+        {cmd:. matrix bc = (1000003, -999997)}
+        {cmd:. igras_balance L, brow(br) bcol(bc)}
+        {cmd:. igras_balance L, brow(br) bcol(bc) tolerance(1e-4)}
+
+        * 4. Convergence and the sweep limit
+        {cmd:. matrix A  = (4, -1, 3 \ 1, -5, -2)}
+        {cmd:. matrix br = (13.75 \ -8.5)}
+        {cmd:. matrix bc = (8.5, -5.25, 2)}
+        {cmd:. capture noisily igras_balance A, brow(br) bcol(bc) tolerance(1e-12) iterations(5)}
+        {cmd:. igras_balance A, brow(br) bcol(bc) tolerance(1e-4)}
+        {cmd:. display r(iterations), r(error)}
+        {cmd:. igras_balance A, brow(br) bcol(bc) tolerance(1e-12)}
+        {cmd:. display r(iterations), r(error)}
+
+        * 5. update: restoring the observed cells
+        {cmd:. clear}
+        {cmd:. input double(p1 p2 p3)}
+        {cmd:  2.59 -2.53 3.59}
+        {cmd:     . -4.91    .}
+        {cmd:  end}
+        {cmd:. matrix br = (8.9 \ -6.2)}
+        {cmd:. matrix bc = (5.4, -6, 3.3)}
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) get(p) update}
+        {cmd:. list}
+
+        * 6. Hooks and dynamic bounds
+        {cmd:. clear}
+        {cmd:. input double(p1 p2 p3)}
+        {cmd:  2.59 -2.53 3.59}
+        {cmd:     . -4.91    .}
+        {cmd:  end}
+        {cmd:. scalar lo = ". . . 0 . ."}
+        {cmd:. scalar hi = ". . . . . 0"}
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) }{...}
+{cmd:preestimation(replace p1 = 1 in 2) ilowerbound(lo) iupperbound(hi)}
         {cmd:. matrix list e(X)}
 
-        * occupational mobility in Britain: father's (rows) by son's
-        * (columns) status, 8 classes (Glass 1954; Goodman 1979)
+        * 7. Reading the diagnostics
+        {cmd:. display e(gras_converged), e(gras_iterations)}
+        {cmd:. display e(gras_seed_error), e(gras_error)}
+        {cmd:. display e(gras_row_error), e(gras_col_error)}
+        {cmd:. matrix list e(gras_info)}
+        {cmd:. display "`e(seed_cmd)'"}
+
+        * 8. A larger table: occupational mobility in Britain, father's
+        * (rows) by son's (columns) status (Glass 1954; Goodman 1979)
         {cmd:. matrix A = (50,19,26,8,7,11,6,2 \ 16,40,34,18,11,20,8,3 \ }{...}
 {cmd:12,35,65,66,35,88,23,21 \ 11,20,58,110,40,183,64,32 \ }{...}
 {cmd:2,8,12,23,25,46,28,12 \ 12,28,102,162,90,554,230,177 \ }{...}
 {cmd:0,6,19,40,21,158,143,71 \ 0,3,14,32,15,126,91,106)}
         {cmd:. matrix br = A*J(8,1,1)}
         {cmd:. matrix bc = J(1,8,1)*A}
-
-        * pure GRAS (here classical RAS): standardize to uniform margins
         {cmd:. matrix ur = J(8,1,1)*(J(1,8,1)*br)/8}
         {cmd:. matrix uc = ur'}
         {cmd:. igras_balance A, brow(ur) bcol(uc)}
         {cmd:. matrix list r(X), format(%6.1f)}
         {cmd:. display (A[2,2]*A[7,7])/(A[2,7]*A[7,2])}
         {cmd:. display (r(X)[2,2]*r(X)[7,7])/(r(X)[2,7]*r(X)[7,2])}
-
-        * imputation: the diagonal block of classes 1 and 2 unknown,
-        * counts nonnegative
         {cmd:. clear}
         {cmd:. svmat double A, names(a)}
         {cmd:. replace a1 = . in 1/2}
@@ -400,20 +442,23 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:. matrix list e(X), format(%6.2f)}
 
 {pstd}
-In the mobility example, the table is first standardized to uniform margins
-(Mosteller 1968): the result has equal row and column totals and the odds
-ratios of the original table (119.17 for classes 2 and 7 in both), and its
-two zero cells remain zero. In the imputation, the four unknown cells are
-estimated as 36.25, 32.75, 29.75 and 26.25 against the observed 50, 19, 16
-and 40; the TMPinvi seed already meets the totals, so GRAS stops at sweep 0.
-The totals and the observed cells are reproduced, but the strong diagonal of
-the block is not identified by the totals alone.
-
-{pstd}
-In the first example the two missing estimates are 1.1 and -2 before
-balancing and 1 and -2.2 afterward; in the pure GRAS example the result is
-(8, -0.25, 6 \ 0.5, -5, -4), i.e. the seed with the row factors (4, 1) and
-the column factors (0.5, 1, 0.5) applied.
+In the quick start, the two missing estimates are 1.1 and -2 before
+balancing and 1 and -2.2 afterward. Example 1 returns (8, -0.25, 6 \ 0.5,
+-5, -4), the seed with the row factors (4, 1) and the column factors (0.5,
+1, 0.5) applied. In example 2, the balanced cell (3,2) = 5.58 exceeds the
+upper bound 5, so error 459 is returned instead of a table. In example 3,
+the default tolerance meets the total of row 1 in two sweeps, whereas
+{cmd:tolerance(1e-4)} accepts the matrix unchanged at sweep 0 with a warning,
+since a gap of 1 is within 1e-4 x 1e6. Example 4 fails with error 430 after
+five sweeps and succeeds in 11 sweeps at 1e-4 and in 34 sweeps at 1e-12. In
+example 5, {cmd:e(X)} meets the totals, whereas the exported variables keep
+the observed cells. In example 6, the hook fills one unknown cell before the
+bounds are read, and the bounds keep the signs of the two remaining unknown
+cells. In example 8, the mobility table is standardized to uniform margins
+(Mosteller 1968) with its odds ratios intact (119.17 for classes 2 and 7),
+and the four unknown cells of classes 1 and 2 are estimated as 36.25, 32.75,
+29.75 and 26.25 against the observed 50, 19, 16 and 40: the totals do not
+identify the strong diagonal of the block.
 
 {marker results}{...}
 {title:Stored results}
