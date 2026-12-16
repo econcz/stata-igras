@@ -373,35 +373,41 @@ rounding. Accounting balance does not establish predictive accuracy.
 {cmd:lowerbound(. . 6 . . .) upperbound(. . 6 . . .)}
         {cmd:. matrix list e(X)}
 
-        * industry by race of never-married (seed) and married women
-        {cmd:. sysuse nlsw88, clear}
-        {cmd:. quietly tabulate industry race if married==0, matcell(S)}
-        {cmd:. quietly tabulate industry race if married==1, matcell(T)}
-        {cmd:. matrix br = T*J(colsof(T),1,1)}
-        {cmd:. matrix bc = J(1,rowsof(T),1)*T}
+        * occupational mobility in Britain: father's (rows) by son's
+        * (columns) status, 8 classes (Glass 1954; Goodman 1979)
+        {cmd:. matrix A = (50,19,26,8,7,11,6,2 \ 16,40,34,18,11,20,8,3 \ }{...}
+{cmd:12,35,65,66,35,88,23,21 \ 11,20,58,110,40,183,64,32 \ }{...}
+{cmd:2,8,12,23,25,46,28,12 \ 12,28,102,162,90,554,230,177 \ }{...}
+{cmd:0,6,19,40,21,158,143,71 \ 0,3,14,32,15,126,91,106)}
+        {cmd:. matrix br = A*J(8,1,1)}
+        {cmd:. matrix bc = J(1,8,1)*A}
 
-        * pure GRAS (here classical RAS): S rebalanced to the totals of T
-        {cmd:. igras_balance S, brow(br) bcol(bc)}
-        {cmd:. matrix list r(X), format(%7.2f)}
+        * pure GRAS (here classical RAS): standardize to uniform margins
+        {cmd:. matrix ur = J(8,1,1)*(J(1,8,1)*br)/8}
+        {cmd:. matrix uc = ur'}
+        {cmd:. igras_balance A, brow(ur) bcol(uc)}
+        {cmd:. matrix list r(X), format(%6.1f)}
+        {cmd:. display (A[2,2]*A[7,7])/(A[2,7]*A[7,2])}
+        {cmd:. display (r(X)[2,2]*r(X)[7,7])/(r(X)[2,7]*r(X)[7,2])}
 
-        * imputation: four cells of T unknown, counts nonnegative
+        * imputation: the diagonal block of classes 1 and 2 unknown,
+        * counts nonnegative
         {cmd:. clear}
-        {cmd:. svmat double T, names(t)}
-        {cmd:. replace t1 = . in 4/5}
-        {cmd:. replace t2 = . in 4/5}
-        {cmd:. igras full, l2 brow(br) bcol(bc) ival(t1 t2 t3) r(1) lowerbound(0)}
-        {cmd:. matrix list e(X), format(%7.2f)}
+        {cmd:. svmat double A, names(a)}
+        {cmd:. replace a1 = . in 1/2}
+        {cmd:. replace a2 = . in 1/2}
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(a1-a8) r(1) lowerbound(0)}
+        {cmd:. matrix list e(X), format(%6.2f)}
 
 {pstd}
-In the {cmd:nlsw88} example, the balanced table has the industry and race
-totals of the married women and the odds ratios of the never-married women;
-zero cells of the seed remain zero, so a row whose seed has a single nonzero
-cell receives its whole total in that cell. In the imputation, the four
-unknown cells (industries 4 and 5, white and black) are estimated as 128,
-74, 46 and 0 against the observed 139, 63, 35 and 11: the totals and the
-observed cells are reproduced, and {cmd:lowerbound(0)} keeps the estimates
-nonnegative, but the interaction within the block is not identified by the
-totals alone.
+In the mobility example, the table is first standardized to uniform margins
+(Mosteller 1968): the result has equal row and column totals and the odds
+ratios of the original table (119.17 for classes 2 and 7 in both), and its
+two zero cells remain zero. In the imputation, the four unknown cells are
+estimated as 36.25, 32.75, 29.75 and 26.25 against the observed 50, 19, 16
+and 40; the TMPinvi seed already meets the totals, so GRAS stops at sweep 0.
+The totals and the observed cells are reproduced, but the strong diagonal of
+the block is not identified by the totals alone.
 
 {pstd}
 In the first example the two missing estimates are 1.1 and -2 before
@@ -524,7 +530,7 @@ account of imputation and GRAS, a worked example, runnable examples,
 stored results, messages and limitations.{p_end}
 {p 8 10 2}
 - Sections on the relation to RAS and IPF and on applications, and an
-example with the {cmd:nlsw88} data.{p_end}
+example with an occupational mobility table.{p_end}
 {p 8 10 2}
 - Code wrapped at 79 columns; comments in US English.{p_end}
 
@@ -557,6 +563,19 @@ Bacharach, M. (1970). Biproportional Matrices and Input-Output Change.
 Deming, W. E., & Stephan, F. F. (1940). On a least squares adjustment of a
     sampled frequency table when the expected marginal totals are known. The
     Annals of Mathematical Statistics, 11(4), 427-444.
+
+{p 8 8 2}
+Glass, D. V. (Ed.). (1954). Social Mobility in Britain. Routledge & Kegan
+    Paul.
+
+{p 8 8 2}
+Goodman, L. A. (1979). Simple models for the analysis of association in
+    cross-classifications having ordered categories. Journal of the American
+    Statistical Association, 74(367), 537-552.
+
+{p 8 8 2}
+Mosteller, F. (1968). Association and estimation in contingency tables.
+    Journal of the American Statistical Association, 63(321), 1-28.
 
 {p 8 8 2}
 Junius, T., & Oosterhaven, J. (2003). The solution of updating or

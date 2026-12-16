@@ -223,16 +223,22 @@ totals match exactly.
         {cmd:. capture noisily igras_balance S, brow(br) bcol(bc) }{...}
 {cmd:lowerbound(0) upperbound(5)}
 
-        * industry by race of never-married (seed) and married women
-        {cmd:. sysuse nlsw88, clear}
-        {cmd:. quietly tabulate industry race if married==0, matcell(S)}
-        {cmd:. quietly tabulate industry race if married==1, matcell(T)}
-        {cmd:. matrix br = T*J(colsof(T),1,1)}
-        {cmd:. matrix bc = J(1,rowsof(T),1)*T}
+        * occupational mobility in Britain: father's (rows) by son's
+        * (columns) status, 8 classes (Glass 1954; Goodman 1979)
+        {cmd:. matrix A = (50,19,26,8,7,11,6,2 \ 16,40,34,18,11,20,8,3 \ }{...}
+{cmd:12,35,65,66,35,88,23,21 \ 11,20,58,110,40,183,64,32 \ }{...}
+{cmd:2,8,12,23,25,46,28,12 \ 12,28,102,162,90,554,230,177 \ }{...}
+{cmd:0,6,19,40,21,158,143,71 \ 0,3,14,32,15,126,91,106)}
+        {cmd:. matrix br = A*J(8,1,1)}
+        {cmd:. matrix bc = J(1,8,1)*A}
 
-        * pure GRAS (here classical RAS): S rebalanced to the totals of T
-        {cmd:. igras_balance S, brow(br) bcol(bc)}
-        {cmd:. matrix list r(X), format(%7.2f)}
+        * pure GRAS (here classical RAS): standardize to uniform margins
+        {cmd:. matrix ur = J(8,1,1)*(J(1,8,1)*br)/8}
+        {cmd:. matrix uc = ur'}
+        {cmd:. igras_balance A, brow(ur) bcol(uc)}
+        {cmd:. matrix list r(X), format(%6.1f)}
+        {cmd:. display (A[2,2]*A[7,7])/(A[2,7]*A[7,2])}
+        {cmd:. display (r(X)[2,2]*r(X)[7,7])/(r(X)[2,7]*r(X)[7,2])}
 
         * precision: a small total of large cells
         {cmd:. matrix L  = (1e6, -1e6 \ 2, 3)}
@@ -374,6 +380,19 @@ Bacharach, M. (1970). Biproportional Matrices and Input-Output Change.
 Deming, W. E., & Stephan, F. F. (1940). On a least squares adjustment of a
     sampled frequency table when the expected marginal totals are known. The
     Annals of Mathematical Statistics, 11(4), 427-444.
+
+{p 8 8 2}
+Glass, D. V. (Ed.). (1954). Social Mobility in Britain. Routledge & Kegan
+    Paul.
+
+{p 8 8 2}
+Goodman, L. A. (1979). Simple models for the analysis of association in
+    cross-classifications having ordered categories. Journal of the American
+    Statistical Association, 74(367), 537-552.
+
+{p 8 8 2}
+Mosteller, F. (1968). Association and estimation in contingency tables.
+    Journal of the American Statistical Association, 63(321), 1-28.
 
 {p 8 8 2}
 Junius, T., & Oosterhaven, J. (2003). The solution of updating or
