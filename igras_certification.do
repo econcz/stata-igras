@@ -1,4 +1,4 @@
-* CERTIFICATION FILE for igras 1.0.2
+* CERTIFICATION FILE for igras 1.0.4
 * (run in an empty session and a scratch directory with igras and stock
 * tmpinvi on the adopath)
 version 16.0

@@ -1,4 +1,4 @@
-*! version 1.0.2  15dec2026  I I Bolotov
+*! version 1.0.4  19dec2026  I I Bolotov
 program define igras_balance, rclass
 	version 16.0
 	/*
@@ -12,7 +12,7 @@ program define igras_balance, rclass
 		largest of 1, its target and its largest free cell.
 
 		Author: Ilya Bolotov, MBA, Ph.D.
-		Date: 15 December 2026
+		Date: 19 December 2026
 	*/
 	syntax name(name=seed) [if] [in], BROW(string) BCOL(string)            ///
 		[TOLerance(string) ITERations(integer 1000) EXACTdiagonal          ///

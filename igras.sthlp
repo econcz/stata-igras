@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.0.2  15dec2026}{...}
+{* *! version 1.0.4  19dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
@@ -128,7 +128,7 @@ accounting matrices and transaction matrices. It works in two stages:
 {it:seed}), and the generalized RAS method (GRAS) of Temurshoev, Miller and
 Bouwmeester (2013) then rescales the whole seed so that it meets the totals
 exactly within a tolerance, keeping its zeros and the signs of its cells.
-Version 1.0.2 implements the methodology of version 1.0.2 of the Python
+Version 1.0.4 implements the methodology of version 1.0.2 of the Python
 package {bf:pyigras}.
 
 {pstd}
@@ -565,6 +565,12 @@ only to the precision of the cells.{p_end}
 many thousands of sweeps.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 1.0.4}
+
+{pstd}
+Version 1.0.4 changes the documentation only: the citation below points to
+the entry of {cmd:igras} in RePEc. The results are those of version 1.0.2.
+
 {title:What's new in version 1.0.2}
 
 {p 8 10 2}
@@ -593,7 +599,7 @@ example with an occupational mobility table.{p_end}
 {p 8 8 2}
 Bolotov, I. (2026). IGRAS: Stata module for Imputation-Initialized
     Generalized RAS. Available from
-    {browse "https://github.com/econcz/stata-igras"}.
+    {browse "https://ideas.repec.org/c/boc/bocode/s460101.html"}.
 
 {p 8 8 2}
 Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A note on the
