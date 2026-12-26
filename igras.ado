@@ -434,20 +434,21 @@ real matrix _igras_smaller(real matrix a, real matrix b)
 }
 
 // A fit of TMPinvi without rounding noise: a cell of at most 1e-12 of the
-// largest one is zero, unless its known value (prior) is itself that small.
+// largest one gets its known value (prior), if the fit has not changed it, and
+// is zero otherwise.
 real matrix _igras_fit(real matrix fit, real matrix prior)
 {
-	real colvector x, y, noise, k
+	real colvector x, y, k
 	real scalar none
 	x = colshape(fit,1)
 	none = 1e-12*max(abs(x))
-	noise = abs(x):<=none
+	y = J(rows(x),1,0)
 	if (length(prior)==length(x)) {
 		y = colshape(prior,1)
-		noise = noise :& ((y:>=.) :| (y:==0) :| (abs(y):>none))
+		y = editmissing(y:*(abs(x-y):<=none),0)
 	}
-	k = selectindex(noise)
-	if (length(k)) x[k] = J(length(k),1,0)
+	k = selectindex(abs(x):<=none)
+	if (length(k)) x[k] = y[k]
 	return(colshape(x,cols(fit)))
 }
 

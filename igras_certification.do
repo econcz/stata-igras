@@ -1005,7 +1005,7 @@ igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
 
 * Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
-* igras_cases2.csv is shared by all ports, too: 61 calls in the same form.
+* igras_cases2.csv is shared by all ports, too: 67 calls in the same form.
 findfile igras_cases2.csv
 local cases `"`r(fn)'"'
 mata:
@@ -1076,7 +1076,7 @@ void igras_cert_second(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==61
+assert `: word count `names''==67
 foreach name of local names {
 	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
 	if "`name'"=="all_missing" local opts : subinstr local opts "ival(v*) " ""
@@ -1232,6 +1232,111 @@ foreach all in * _all {
 	assert mreldif(W,N)==0
 	drop w*
 }
+* Rules of the manual that no saved call reaches.
+foreach v of varlist v1-v4 {
+	quietly generate double y`v' = cond(_n==2 & "`v'"=="v4",-`v',`v')
+	quietly generate double m`v' = cond(_n==3,-`v',`v')
+	quietly generate double p`v' = ///
+		cond(inlist(_n,1,3) & inlist("`v'","v1","v2"),.,`v')
+	quietly generate double k`v' = .001*`v'
+}
+mata:
+y = st_data(.,"yv1 yv2 yv3 yv4")
+st_matrix("RY",1.1*rowsum(y))
+st_matrix("CY",1.1*colsum(y))
+st_matrix("HY",y:*(.9 \ 1 \ 1.1 \ 1))
+y = st_data(.,"mv1 mv2 mv3 mv4")
+st_matrix("RN",1.1*rowsum(y))
+st_matrix("CN",1.1*colsum(y))
+st_matrix("HN",y:*(.9 \ 1 \ 1.1 \ 1))
+end
+local open . . . . . . . . . . . . . . . .
+local rest . . . . . . . . . . . . . . .
+local eighth . . . . . . . 0 . . . . . . . .
+* A bound of zero on the wrong side of a cell leaves no room for it.
+local signs brow(RY) bcol(CY) ival(yv*) history(HY) serow(1) secol(1)
+quietly igras full, `signs'
+matrix E = e(X)
+quietly igras full, `signs' lowerbound(0 `rest') upperbound(`eighth')
+assert mreldif(e(X),E)<1e-12
+igras_cert_says 459 "contradict the sign of a cell" `signs' ///
+	lowerbound(`eighth') upperbound(`open')
+igras_cert_says 459 "contradict the sign of a cell" `signs' ///
+	lowerbound(`open') upperbound(0 `rest')
+* Without an earlier table the size of the update errors is unknown: a subtotal
+* or a bound that changes cells needs exact numbers.
+matrix W = (1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+local cells brow(R) bcol(C) ival(v1-v4)
+igras_cert_says 198 "need at least one earlier table" `cells' ///
+	serow(0) secol(0) bsub(V) sesub(.5) sub(W)
+igras_cert_says 198 "need at least one earlier table" `cells' ///
+	serow(.5) secol(.5) bsub(V) sub(W)
+igras_cert_says 198 "need at least one earlier table" `cells' ///
+	serow(.5) secol(.5) lowerbound(`open') upperbound(9 `rest')
+quietly igras full, `cells' serow(0) secol(0) bsub(V) sub(W)
+matrix E = e(X)
+assert reldif(E[1,1]+E[1,2],30)<1e-9
+quietly igras full, `cells' serow(.5) secol(.5) ///
+	lowerbound(`open') upperbound(90 `rest')
+assert e(rec_held)==0
+* A complete row or column must have its older total.
+matrix A5 = A
+matrix A5[2,1] = A[2,1]+5
+matrix B5 = B
+matrix B5[1,3] = B[1,3]+5
+local part brow(R) bcol(C) ival(pv*) history(H) serow(1) secol(1)
+quietly igras full, `part' arow(A) acol(B)
+assert !matmissing(e(X))
+igras_cert_says 459 "disagree with the known cells of ival()" ///
+	`part' arow(A5) acol(B5)
+* The units of a table do not matter, also if the totals are rescaled.
+matrix CR = 1.02*C
+matrix RK = .001*R
+matrix CK = .001*CR
+matrix HK = .001*H
+foreach old in history "" {
+	local one = cond("`old'"=="","","history(H)")
+	local two = cond("`old'"=="","","history(HK)")
+	quietly igras full, brow(R) bcol(CR) ival(v1-v4) `one' conflict(rescale)
+	matrix E = e(X)
+	quietly igras full, brow(RK) bcol(CK) ival(kv*) `two' conflict(rescale)
+	matrix K = 1000*e(X)
+	assert mreldif(K,E)<1e-12
+}
+* The balancing step ends at 1e-10, after at most 1000 sweeps, if nothing else
+* is said.
+matrix RB = B'
+matrix CA = A'
+quietly igras full, brow(RB) bcol(CA) `tables' serow(1)
+matrix E = e(X)
+quietly igras full, brow(RB) bcol(CA) `tables' serow(1) ///
+	grastolerance(1e-10) grasiterations(1000)
+assert mreldif(e(X),E)==0
+quietly igras full, brow(RB) bcol(CA) `tables' serow(1) grastolerance(1e-6)
+assert mreldif(e(X),E)>0
+* Cells of one sign cannot add up to zero or to a total of the other sign.
+matrix RM = R
+matrix RM[3,1] = 0
+matrix RM[4,1] = R[4,1]+R[3,1]
+igras_cert_says 459 "row 3 cannot reach the total 0 with" ///
+	brow(RM) bcol(C) `tables' serow(SR)
+local gap = (.5-RN[3,1])/4
+matrix CM = CN+J(1,4,`gap')
+matrix RM = RN
+matrix RM[3,1] = .5
+igras_cert_says 459 "row 3 cannot reach the total .5 with" ///
+	brow(RM) bcol(CM) ival(mv*) history(HN) serow(SR) secol(1)
+* The notes count the updates and the cells at a limit.
+matrix HB = 1.02*H
+igras_cert_says 0 "rest on 1 earlier update instead of 3" `cells' ///
+	history(H) serow(1) secol(1)
+igras_cert_says 0 "rest on 2 earlier updates instead of 3" `cells' ///
+	history(HB H) serow(1) secol(1)
+igras_cert_says 0 "1 cell is at a limit" `cells' history(H) ///
+	serow(1) secol(1) lowerbound(`open') upperbound(9 `rest')
+igras_cert_says 0 "2 cells are at a limit" `cells' history(H) ///
+	serow(1) secol(1) lowerbound(`open') ///
+	upperbound(9 . . . . . . . . . 31 . . . . .)
 * A total that is lost in the rounding of much larger ones is named.
 clear
 matrix S = J(3,3,.001)
