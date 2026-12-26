@@ -1003,4 +1003,160 @@ assert e(sample)==(total<.) & mreldif(e(X),W)<1e-10
 generate byte pr = 1
 igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
+
+* Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
+* igras_cases2.csv is shared by all ports, too: 26 calls in the same form.
+findfile igras_cases2.csv
+local cases `"`r(fn)'"'
+mata:
+// Results of the last call against those of a saved case. In the table and in
+// its seed the same cells are zero, and very small cells are not lost.
+void igras_cert_second(string matrix saved, string scalar name)
+{
+	string matrix z
+	string colvector names
+	string rowvector part
+	string scalar n, m
+	real matrix a, v
+	real scalar j
+	z = select(saved,(saved[.,1]:==name):&(substr(saved[.,2],1,4):=="out_"))
+	names = uniqrows(z[.,2])
+	for (j=1; j<=rows(names); j++) {
+		v = igras_cert_table(select(z,z[.,2]:==names[j]))
+		n = substr(names[j],5,.)
+		part = tokens(subinstr(n,"_"," "))
+		if (anyof(("x","seed"),n)) {
+			a = st_matrix(n=="x" ? "e(X)" : "e(X_seed)")
+			igras_cert_near(a,v,1e-9,name+" "+n)
+			igras_cert_near(abs(a-v):<=.01*abs(v),J(rows(v),cols(v),1),0,
+			                name+" "+n+", small cells")
+			continue
+		}
+		if (anyof(("se","lower","upper"),n)) a = st_matrix("e("+n+")")
+		else if (n=="tau") {
+			a = st_numscalar("e(rec_tau_row)"),st_numscalar("e(rec_tau_col)")
+		}
+		else if (cols(part)==2) {
+			m = "e(rec_"+part[1]+")"
+			a = st_matrix(m)
+			a = a[.,selectindex(st_matrixcolstripe(m)[.,2]:==part[2])]
+		}
+		else a = st_numscalar("e(rec_"+n+")")
+		igras_cert_near(a,v,1e-6,name+" "+n)
+	}
+}
+end
+mata: saved = igras_cert_read(st_local("cases"))
+mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
+assert `: word count `names''==26
+foreach name of local names {
+	mata: igras_cert_case(saved,"`name'")
+	quietly igras full, `opts'
+	mata: igras_cert_second(saved,"`name'")
+	assert ("`e(rec_route)'"=="")==(substr("`name'",1,8)=="version1")
+	display "SAVED CASE `name' reproduced"
+}
+
+* The balancing step alone. A total that is missed by its own size gets a
+* warning, by half of it none.
+tempfile messages
+matrix R = (1)
+foreach small in -1000 -999.5 {
+	matrix S = (1000,`small')
+	matrix C = S
+	matrix D = S'
+	forvalues side = 1/2 {
+		quietly log using "`messages'", text replace name(messages)
+		if `side'==1 igras_balance S, brow(R) bcol(C) tolerance(.01)
+		else igras_balance D, brow(C) bcol(R) tolerance(.01)
+		quietly log close messages
+		local warned = strpos(fileread("`messages'"),"misses its target")>0
+		assert `warned'==(`small'==-1000)
+	}
+}
+* Fixed cells do not count in the tolerance of their row and column.
+matrix S = (1000000,3,4 \ -1000000,6,5 \ 5.5,7,8)
+matrix D = S'
+matrix R = (1000007.5,-999989,20.5)
+matrix C = (6,16,17)
+local fixed 1000000 . . -1000000 . . . . .
+quietly igras_balance S, brow(R) bcol(C) tolerance(1e-6) ///
+	lowerbound(`fixed') upperbound(`fixed')
+assert r(iterations)>=1 & r(col_error)<2e-5
+local fixed 1000000 -1000000 . . . . . . .
+quietly igras_balance D, brow(C) bcol(R) tolerance(1e-6) ///
+	lowerbound(`fixed') upperbound(`fixed')
+assert r(iterations)>=1 & r(row_error)<2e-5
+* The errors of the rows and of the columns have their own names.
+matrix S = (10,20 \ 30,40)
+matrix R = (30.5,69.5)
+matrix C = (40.2,59.8)
+quietly igras_balance S, brow(R) bcol(C) tolerance(.05)
+assert reldif(r(row_error),.5)<1e-9 & reldif(r(col_error),.2)<1e-9
+clear
+quietly svmat double S, names(v)
+quietly igras full, brow(R) bcol(C) ival(v1 v2) noimpute grastolerance(.05)
+assert reldif(e(gras_row_error),.5)<1e-9 & reldif(e(gras_col_error),.2)<1e-9
+
+* Unusual inputs of the new options are used or explained.
+clear
+input double(v1 v2 v3 v4)
+10 15 12 9
+20 25 22 19
+30 35 32 29
+40 5 42 39
+end
+mata:
+x = st_data(.,"v1 v2 v3 v4")
+st_matrix("A",rowsum(x))
+st_matrix("B",colsum(x))
+st_matrix("R",1.1*rowsum(x))
+st_matrix("C",1.1*colsum(x))
+st_matrix("H",x:*(.9 \ 1 \ 1.1 \ 1))
+end
+foreach m in A R C {
+	mata: st_matrix("`m'2",rowshape(vec(st_matrix("`m'")),2))
+}
+matrix J2 = J(2,2,1)
+local tables ival(v1-v4) history(H) secol(1)
+quietly igras full, brow(R) bcol(C) `tables' serow(1)
+matrix F = e(X)
+* One row or one column is a vector. In a matrix with several rows and columns
+* the order of the cells would decide.
+matrix RT = R'
+matrix CT = C'
+quietly igras full, brow(RT) bcol(CT) `tables' serow(1)
+assert mreldif(e(X),F)==0
+* The squares of the standard errors have to be numbers.
+foreach se in 1e-100 1e100 {
+	quietly igras full, brow(R) bcol(C) `tables' serow(`se')
+	assert !matmissing(e(se))
+}
+foreach bad in "brow(R2) bcol(C) serow(1)" "brow(R) bcol(C2) serow(1)" ///
+	"brow(R) bcol(C) serow(J2)" "brow(R) bcol(C) serow(1) arow(A2) acol(B)" ///
+	"brow(R) bcol(C) serow(1e-101)" "brow(R) bcol(C) serow(1e101)" {
+	capture igras full, `bad' `tables'
+	assert _rc==198
+}
+* ival(*) means the variables of the user, not the temporary ones as well.
+foreach all in * _all {
+	quietly igras full, brow(R) bcol(C) ival(`all') history(H) serow(1) secol(1)
+	assert mreldif(e(X),F)==0
+	quietly igras full, brow(R) bcol(C) ival(v1-v4) noimpute
+	matrix N = e(X)
+	quietly igras full, brow(R) bcol(C) ival(`all') noimpute get(w) double
+	assert mreldif(e(X),N)==0
+	quietly mkmat w*, matrix(W)
+	assert mreldif(W,N)==0
+	drop w*
+}
+* A total that is lost in the rounding of much larger ones is named.
+clear
+matrix S = J(3,3,.001)
+matrix S[1,1] = 1e13
+quietly svmat double S, names(v)
+mata: st_matrix("R",rowsum(st_matrix("S")))
+mata: st_matrix("C",colsum(st_matrix("S")))
+capture igras full, brow(R) bcol(C) ival(v1-v3) serow(.0001) secol(.0001)
+assert _rc==459
 display "iGRAS certification passed"
