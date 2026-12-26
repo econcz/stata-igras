@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0  26dec2026}{...}
+{* *! version 2.0.2  26dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
@@ -169,7 +169,7 @@ accounting matrices and transaction matrices. It works in two stages:
 {it:seed}), and the generalized RAS method (GRAS) of Temurshoev, Miller and
 Bouwmeester (2013) then rescales the whole seed so that it meets the totals
 exactly within a tolerance, keeping its zeros and the signs of its cells.
-Version 2.0.0 implements the methodology of version 2.0.0 of the Python
+Version 2.0.2 implements the methodology of version 2.0.2 of the Python
 package {bf:pyigras}.
 
 {pstd}
@@ -232,8 +232,9 @@ follow refine the factors until all totals hold.
 with the totals, the prior {cmd:ival()} and all solver options passed
 through unchanged. Its fitted table becomes {cmd:e(X_seed)}, with values of
 at most 1e-12 times the largest cell set to zero: they are rounding noise,
-and their sign could otherwise decide whether a call is solved. The stage 1
-results of {helpb tmpinvi} remain in {cmd:e()}. Stage 2 applies
+and their sign could otherwise decide whether a call is solved. A known cell
+that is itself that small is kept. The stage 1 results of {helpb tmpinvi}
+remain in {cmd:e()}. Stage 2 applies
 {helpb igras_balance} once to the whole fitted table, observed and imputed
 cells alike. The {cmd:preestimation()} hook precedes the evaluation of the
 {cmd:ilowerbound()} and {cmd:iupperbound()} string scalars;
@@ -442,10 +443,11 @@ multiplied by this ratio ({cmd:e(rec_factor)}), and a note says so.{p_end}
 {phang2}{c -} {it:What the last two tables show.} {it:tau_1}^2 and {it:tau_2}^2
 are the variances of the logarithmic growth of the row totals and of the column
 totals from the last earlier table to the older one, weighted by size
-({cmd:e(rec_tau_row)} and {cmd:e(rec_tau_col)} hold {it:tau_1} and {it:tau_2}).
-{it:phi} = sum_e ({it:a_e} - {it:f_e})^2 / sum_e |{it:f_e}| ({cmd:e(rec_phi)})
-is the size of the update errors: {bf:f} is the GRAS update of the last earlier
-table to the older totals, and the sums run over the known cells.{p_end}
+({cmd:e(rec_tau_row)} and {cmd:e(rec_tau_col)} hold {it:tau_1} and {it:tau_2});
+only totals that are positive in both years count. {it:phi} = sum_e ({it:a_e} -
+{it:f_e})^2 / sum_e |{it:f_e}| ({cmd:e(rec_phi)}) is the size of the update
+errors: {bf:f} is the GRAS update of the last earlier table to the older
+totals, and the sums run over the known cells.{p_end}
 {phang2}{c -} {it:Estimate.} {bf:w} is |{bf:z}| scaled to the mean of the two
 new grand totals, {bf:m} = {bf:B} {bf:w}, {bf:H} = {bf:B} diag({bf:w}) {bf:B}',
 {bf:T} is the diagonal matrix with {it:tau_1}^2 for rows and {it:tau_2}^2 for
@@ -533,6 +535,9 @@ laws agree; otherwise small increases are possible.{p_end}
 {bf:known, at least roughly.} Give {cmd:serow()} and {cmd:secol()} (one number
 for all rows or columns is enough) and, if you have earlier tables,
 {cmd:history()}.{p_end}
+{phang2}{c -} {bf:A new total is not known.} Give a rough value with a very
+large standard error. The total then follows from the other totals and, with
+{cmd:history()}, from their common growth.{p_end}
 {phang2}{c -} {bf:Some subtotals are doubtful.} Keep {cmd:reports(huber)}, the
 default. The final {cmd:weight} in {cmd:e(rec_subtotals)} shows which subtotals
 do not fit.{p_end}
@@ -555,6 +560,58 @@ errors.{p_end}
 {phang2}{c -} {bf:The totals are exact, agree, and} {bf:nothing else is known.}
 Leave the new options out: this is version 1.0. With a complete older table,
 {cmd:history()} alone adds standard errors to the result of pure GRAS.{p_end}
+
+{pstd}
+{ul:{bf:Rules in detail}}
+
+{pstd}
+The four steps leave some details open. All five packages follow the same
+rules:
+
+{phang2}{c -} {bf:Growth of the totals.} The growth of a row or column is the
+logarithm of a ratio: its older total divided by its total in the last earlier
+table. Only rows and columns whose two totals are positive count. {it:tau_1}^2
+is the variance of the growth of the rows and {it:tau_2}^2 that of the columns,
+both weighted by the totals of the last earlier table.{p_end}
+{phang2}{c -} {bf:Smallest update errors.} {it:phi} is at least 1e-8 times the
+mean size of the nonzero cells of {bf:f}. This limit matters only if the last
+earlier table predicts the older one almost without error; a note then says
+so.{p_end}
+{phang2}{c -} {bf:Fit of the variance law.} The errors of each update are
+measured in units of the mean size of its nonzero cells. {it:rho_e} is the size
+of the updated cell in these units, and {it:h_e} is its leverage: the share of
+its error variance that the true totals remove. The variance of an error is
+taken as {it:sigma}^2 [(1 - {it:kappa}) {it:rho_e} + {it:kappa} {it:rho_e}^2]
+(1 - {it:h_e}). For each {it:kappa} = 0, 0.05, 0.1, ..., 1, {it:sigma}^2 is the
+mean of the squared standardized errors. The {it:kappa} with the largest normal
+likelihood is used, and the smallest one if several are equally good. Then
+{it:a} is {it:sigma}^2 (1 - {it:kappa}) times the mean size of the nonzero
+cells of {bf:y}, and {it:b} is {it:sigma}^2 {it:kappa}.{p_end}
+{phang2}{c -} {bf:Cells that do not count in this fit.} Cells that were
+completed in step 1 are left out, and so are cells that fill their row and
+their column almost alone (1 - {it:h_e} below 1e-8), because the totals
+determine them. An earlier table that GRAS cannot update to the next one is
+left out, too; a note says so.{p_end}
+{phang2}{c -} {bf:Missing cells that were zero.} A missing cell that is zero in
+the last earlier table counts as positive. Its start value {it:q_e} is small:
+1e-4 times its row total times its column total, divided by the grand total
+(absolute values of the older totals). If you know that the cell is negative,
+supply an estimate of it.{p_end}
+{phang2}{c -} {bf:Separate parts of the table.} Zeros can divide a table into
+parts that share no row and no column. In each part, the row totals and the
+column totals must have the same sum. The gap is therefore closed in every part
+on its own, in proportion to the variances {it:s_k}^2 of its totals. The ratio
+that is compared with 3.84 uses all totals.{p_end}
+{phang2}{c -} {bf:Smallest size of a cell.} A positive cell of {bf:x} is at
+least 1e-4 |{it:y_e}| or 1% of its upper bound, whichever is smaller. For a
+negative cell, the lower bound takes the place of the upper one.{p_end}
+{phang2}{c -} {bf:Cells at a limit.} A cell counts as held at a limit if its
+distance from the limit is at most 1e-6 of its size.{p_end}
+{phang2}{c -} {bf:Stated standard errors.} They are 0 (exact) or between 1e-100
+and 1e100, because their squares are needed.{p_end}
+{phang2}{c -} {bf:Rounding.} Whether a very small number is only rounding noise
+is judged by the size of its own cell, row or column, not by the largest number
+of the table.{p_end}
 
 {marker montecarlo}{...}
 {pstd}
@@ -1082,7 +1139,7 @@ source.{p_end}
 {synopt:{cmd:e(X)}}balanced table{p_end}
 {synopt:{cmd:e(X_seed)}}seed passed to GRAS (the fit of stage 1, or the
        supplied table after {cmd:noimpute}){p_end}
-{synopt:{cmd:e(gras_info)}}the six GRAS scalars above, in that order:
+{synopt:{cmd:e(gras_info)}}the six GRAS scalars above, in the order
        converged, iterations, seed error, row error, column error,
        error{p_end}
 
@@ -1202,7 +1259,9 @@ uncertain, give their standard errors ({cmd:serow()}, {cmd:secol()}) or use
 
 {phang}
 {bf:... must hold # numbers without} {bf:missing values} (198),
-{bf:... must not be negative} (198), {bf:ival() holds # x # cells, but the}
+{bf:...: the matrix ... must have one} {bf:row or one column} (198),
+{bf:... must not be negative} (198), {bf:... must be 0 or between 1e-100}
+{bf:and 1e+100} (198), {bf:ival() holds # x # cells, but the}
 {bf:totals are those of a # x # table} (503),
 {bf:history(): ... must be a complete} {bf:# x # matrix} (503),
 {bf:sub() must hold 0 and 1, with one} {bf:row per subtotal and one column}
@@ -1210,7 +1269,8 @@ uncertain, give their standard errors ({cmd:serow()}, {cmd:secol()}) or use
 {bf:sub() (cells)} (198), {bf:reports() must be huber or gls,}
 {bf:conflict() must be error or} {bf:rescale} (198){p_end}
 {pmore}
-An option with a wrong size or invalid values.{p_end}
+An option with a wrong size or invalid values. A standard error is 0 (exact) or
+a number between these limits, because its square is needed.{p_end}
 
 {phang}
 {bf:subtotals with standard errors,} {bf:and subtotals or bounds together}
@@ -1251,6 +1311,14 @@ one block do not agree. Check them or give them standard errors.{p_end}
 {pmore}
 The zeros and signs of the older table do not allow this total. Check the table
 and the total.{p_end}
+
+{phang}
+{bf:the total of row/column # is lost} {bf:in the rounding of much larger}
+{bf:totals: state a smaller standard} {bf:error for it} (459){p_end}
+{pmore}
+The other totals are larger by so many orders that the estimate of this total
+has no correct digit. With a smaller standard error it stays close to its
+reported value.{p_end}
 
 {phang}
 {bf:bounds contradict the sign of a cell} (459){p_end}
@@ -1372,6 +1440,46 @@ change.{p_end}
 {cmd:grastolerance()}.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.0.2}
+
+{pstd}
+Version 2.0.2 corrects errors that further tests of version 2.0.0 have found.
+The method and the options are the same, and calls that version 2.0.0 solved
+correctly return the same results up to rounding. The errors concerned rare
+tables, most of them with very small numbers beside very large ones. There is
+no version 2.0.1.
+
+{p 8 10 2}
+- {bf:Very small numbers beside very} {bf:large ones.} Small known cells, small
+uncertain totals and small totals of earlier tables could be taken for rounding
+noise: they were set to zero, or the call stopped with an error. Now every
+number is judged by the size of its own cell, row or column. For known cells
+this also concerns calls written for version 1.0.{p_end}
+{p 8 10 2}
+- {bf:Missing cells of the older table.} In rare cases the search for them
+stopped although there was a solution. A new algorithm finds it. Small rounding
+differences between the totals of the older table and separate groups of
+missing cells no longer stop the call.{p_end}
+{p 8 10 2}
+- {bf:Unknown totals.} If several totals have a very large standard error,
+their estimates no longer lose digits.{p_end}
+{p 8 10 2}
+- {bf:Standard errors.} A cell that fills its row and its column almost alone
+no longer counts for the variance law: its update error is only rounding
+noise.{p_end}
+{p 8 10 2}
+- {bf:Inputs.} A matrix in place of a vector of totals, empty totals and
+standard errors that cannot be squared give a clear message.{p_end}
+{p 8 10 2}
+- {bf:All variables.} {cmd:ival(*)} and {cmd:ival(_all)} stopped with an error
+together with {cmd:get()}, {cmd:by}, {cmd:noimpute} or an option of version
+2.0, because they also found the temporary variables of the program. Now they
+work.{p_end}
+{p 8 10 2}
+- {bf:Documentation.} The new section "Rules in detail" has all rules of the
+method, among them those that were missing: which totals count for their
+growth, how the variance law is fitted, and the smallest size of a cell.{p_end}
+
 {title:What's new in version 2.0.0}
 
 {pstd}

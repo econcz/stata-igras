@@ -1,6 +1,6 @@
-* CERTIFICATION FILE for igras 2.0.0
-* (run in an empty session and a scratch directory with igras, its file
-* igras_cases.csv and stock tmpinvi on the adopath)
+* CERTIFICATION FILE for igras 2.0.2
+* (run in an empty session and a scratch directory with igras, its files
+* igras_cases.csv and igras_cases2.csv, and stock tmpinvi on the adopath)
 version 16.0
 clear
 set more off

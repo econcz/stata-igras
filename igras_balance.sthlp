@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0  26dec2026}{...}
+{* *! version 2.0.2  26dec2026}{...}
 {viewerjumpto "Syntax" "igras_balance##syntax"}{...}
 {viewerjumpto "Description" "igras_balance##description"}{...}
 {viewerjumpto "Methods" "igras_balance##methods"}{...}
@@ -348,6 +348,12 @@ only to the precision of the cells.{p_end}
 many thousands of sweeps.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.0.2}
+
+{pstd}
+The version number follows that of {helpb igras}. The results of
+{cmd:igras_balance} are unchanged.
+
 {title:What's new in version 2.0.0}
 
 {pstd}

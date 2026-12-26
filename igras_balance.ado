@@ -1,4 +1,4 @@
-*! version 2.0.0  26dec2026  I I Bolotov
+*! version 2.0.2  26dec2026  I I Bolotov
 program define igras_balance, rclass
 	version 16.0
 	/*
