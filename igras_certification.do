@@ -1,6 +1,6 @@
-* CERTIFICATION FILE for igras 1.0.4
-* (run in an empty session and a scratch directory with igras and stock
-* tmpinvi on the adopath)
+* CERTIFICATION FILE for igras 2.0.0
+* (run in an empty session and a scratch directory with igras, its file
+* igras_cases.csv and stock tmpinvi on the adopath)
 version 16.0
 clear
 set more off
@@ -520,4 +520,401 @@ foreach t in 1e-10 1e-12 {
 replace a2 = . in 1
 capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)
 assert _rc==416
+
+* Version 2.0: older totals, uncertain totals, subtotals and standard errors.
+* igras_cases.csv is shared by all ports: inputs and results of 19 calls, one
+* value per line (k: earlier table, i: row, j: column).
+findfile igras_cases.csv
+local cases `"`r(fn)'"'
+mata:
+string matrix igras_cert_read(string scalar file)
+{
+	string matrix D
+	string colvector x
+	real scalar i
+	x = cat(file)
+	D = J(rows(x)-1,6,"")
+	for (i=2; i<=rows(x); i++) D[i-1,.] = tokens(subinstr(x[i],","," "))
+	return(D)
+}
+real matrix igras_cert_table(string matrix z)
+{
+	real matrix m
+	real scalar i
+	m = J(max(strtoreal(z[.,4])),max(strtoreal(z[.,5])),.)
+	for (i=1; i<=rows(z); i++) {
+		m[strtoreal(z[i,4]),strtoreal(z[i,5])] = strtoreal(z[i,6])
+	}
+	return(m)
+}
+// Data v*, matrices c_* and options (local macro opts) of a saved case.
+// p, q: order of the rows and columns, u: unit of the table.
+void igras_cert_case(string matrix saved, string scalar name,
+                     | real rowvector p, real rowvector q, real scalar u)
+{
+	string matrix z, y
+	string colvector names
+	string rowvector vars
+	string scalar n, o
+	real matrix v
+	real scalar j, k, nr, nc
+	z = select(saved,saved[.,1]:==name)
+	names = uniqrows(z[.,2])
+	v = igras_cert_table(select(z,z[.,2]:=="ival"))
+	nr = rows(v)
+	nc = cols(v)
+	if (args()<3) {
+		p = 1..nr
+		q = 1..nc
+		u = 1
+	}
+	stata("quietly drop _all")
+	stata("quietly set obs "+strofreal(nr))
+	vars = "v":+strofreal(1..nc)
+	(void) st_addvar("double",vars)
+	st_store(.,vars,u*v[p,q])
+	o = "ival(v*) grastolerance(1e-12) grasiterations(20000)"
+	for (j=1; j<=rows(names); j++) {
+		n = names[j]
+		y = select(z,z[.,2]:==n)
+		if (n=="ival" | substr(n,1,4)=="out_") continue
+		if (n=="gls") o = o+" reports(gls)"
+		else if (n=="rescale") o = o+" conflict(rescale)"
+		else if (n=="no_impute") o = o+" noimpute"
+		else if (n=="exact_diagonal") o = o+" exactdiagonal"
+		else if (n=="tmpinvi_r1_alpha1") o = o+" l2 r(1) alpha(1)"
+		else if (n=="level") {
+			o = o+" level("+strofreal(100*strtoreal(y[1,6]))+")"
+		}
+		else if (n=="history") {
+			nc = max(strtoreal(y[.,3]))
+			for (k=1; k<=nc; k++) {
+				v = igras_cert_table(select(y,strtoreal(y[.,3]):==k))
+				st_matrix("c_h"+strofreal(k),u*v[p,q])
+			}
+			o = o+" history("+invtokens("c_h":+strofreal(1..nc))+")"
+		}
+		else if (n=="bounds") {
+			v = igras_cert_table(y)
+			o = o+" lowerbound("+invtokens(strofreal(v[.,1]',"%21.0g"))+
+				") upperbound("+invtokens(strofreal(v[.,2]',"%21.0g"))+")"
+		}
+		else if (n=="sub") {
+			v = rowshape(1..nr*cols(q),nr)
+			v = colshape(v[p,q],1)'
+			st_matrix("c_sub",igras_cert_table(y)[.,v])
+			o = o+" sub(c_sub)"
+		}
+		else {
+			v = u*igras_cert_table(y)
+			if (strpos(n,"_row")) v = v[p,.]
+			if (strpos(n,"_col")) v = v[q,.]
+			n = subinstr(n,"_","")
+			st_matrix("c_"+n,v)
+			o = o+" "+n+"(c_"+n+")"
+		}
+	}
+	st_local("opts",o)
+}
+// The same cells must be missing; the largest difference is relative to the
+// largest value.
+void igras_cert_near(real matrix a, real matrix b, real scalar tol,
+                     string scalar text)
+{
+	real colvector x, y
+	real scalar gap
+	x = colshape(a,1)
+	y = colshape(b,1)
+	gap = .
+	if (rows(x)==rows(y)) {
+		if (all((x:<.):==(y:<.))) {
+			gap = any(y:<.) ? max(abs(x-y))/max((max(abs(y)),1e-3)) : 0
+		}
+	}
+	if (gap>tol) {
+		errprintf("%s: relative difference %g\n",text,gap)
+		exit(9)
+	}
+}
+// Results of the last call against those of a saved case.
+void igras_cert_compare(string matrix saved, string scalar name)
+{
+	string matrix z
+	string colvector names
+	string rowvector part
+	string scalar n, m
+	real matrix a, v
+	real scalar j
+	z = select(saved,(saved[.,1]:==name):&(substr(saved[.,2],1,4):=="out_"))
+	names = uniqrows(z[.,2])
+	for (j=1; j<=rows(names); j++) {
+		v = igras_cert_table(select(z,z[.,2]:==names[j]))
+		n = substr(names[j],5,.)
+		part = tokens(subinstr(n,"_"," "))
+		if (n=="x") a = st_matrix("e(X)")
+		else if (n=="seed") a = st_matrix("e(X_seed)")
+		else if (anyof(("se","lower","upper"),n)) a = st_matrix("e("+n+")")
+		else if (n=="tau") {
+			a = st_numscalar("e(rec_tau_row)"),st_numscalar("e(rec_tau_col)")
+		}
+		else if (cols(part)==2) {
+			m = "e(rec_"+part[1]+")"
+			a = st_matrix(m)
+			a = a[.,selectindex(st_matrixcolstripe(m)[.,2]:==part[2])]
+		}
+		else a = st_numscalar("e(rec_"+n+")")
+		igras_cert_near(a,v,anyof(("x","seed"),n) ? 1e-9 : 1e-8,name+" "+n)
+	}
+}
+end
+mata: saved = igras_cert_read(st_local("cases"))
+mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
+assert `: word count `names''==19
+foreach name of local names {
+	mata: igras_cert_case(saved,"`name'")
+	quietly igras full, `opts'
+	mata: igras_cert_compare(saved,"`name'")
+	assert ("`e(rec_route)'"=="")==(substr("`name'",1,8)=="version1")
+	display "SAVED CASE `name' reproduced"
+}
+
+* Without a new option the results are those of version 1.0.
+mata: igras_cert_case(saved,"version1_tmpinvi")
+quietly igras full, `opts'
+matrix K = e(X)
+local before : e(matrices)
+quietly igras full, `opts' reports(gls) level(50)
+local stored : e(matrices)
+assert mreldif(e(X),K)==0 & "`stored'"=="`before'"
+
+* Signs and zeros are kept; exact totals and subtotals hold.
+foreach name in negative_cells empty_lines zero_diagonal cell_limit {
+	mata: igras_cert_case(saved,"`name'")
+	quietly igras full, `opts'
+	mata: igras_cert_near(sign(st_matrix("e(X)")), ///
+		sign(st_matrix("e(X_seed)")),0,"signs, `name'")
+}
+mata: igras_cert_case(saved,"exact_subtotals")
+quietly igras full, `opts'
+mata: X = st_matrix("e(X)")
+mata: igras_cert_near(rowsum(X),st_matrix("c_brow"),1e-10,"exact rows")
+mata: igras_cert_near(colsum(X),st_matrix("c_bcol"),1e-10,"exact columns")
+mata: igras_cert_near(st_matrix("c_sub")*colshape(X,1), ///
+	st_matrix("c_bsub"),1e-10,"exact subtotals")
+mata: igras_cert_case(saved,"user_bounds")
+mata: igras_cert_case(saved,"exact_totals")
+quietly igras full, `opts' bsub(c_bsub) sesub(c_sesub) sub(c_sub)
+mata: igras_cert_near(rowsum(st_matrix("e(X)")),st_matrix("c_brow"),1e-10, ///
+	"exact rows with subtotals")
+matrix S = e(rec_rows)
+matrix S = S[1...,"se"]
+mata: igras_cert_near(st_matrix("S"),J(4,1,0),0,"standard errors of exact rows")
+
+* The order of the rows and columns and the units do not matter.
+mata: igras_cert_case(saved,"gross_error_huber")
+quietly igras full, `opts'
+mata: X = st_matrix("e(X)")
+mata: V = st_matrix("e(se)")
+mata: igras_cert_case(saved,"gross_error_huber",(3,1,4,2),(5,2,1,4,3),1000)
+quietly igras full, `opts'
+mata: igras_cert_near(st_matrix("e(X)")/1000,X[(3,1,4,2),(5,2,1,4,3)], ///
+	1e-9,"order and units, table")
+mata: igras_cert_near(st_matrix("e(se)")/1000,V[(3,1,4,2),(5,2,1,4,3)], ///
+	1e-9,"order and units, standard errors")
+
+* Final weights of the subtotals: min(1, 1.345/|change|).
+mata: igras_cert_case(saved,"gross_error_huber")
+matrix rownames c_sub = north south total
+quietly igras full, `opts'
+matrix T = e(rec_subtotals)
+assert "`: rownames T'"=="north south total" & "`: colnames T'"== ///
+	"given se_given estimate change se lower upper weight"
+assert e(rec_rounds)>1 & T[1,8]<1
+forvalues i=1/3 {
+	assert reldif(T[`i',8],min(1,1.345/abs(T[`i',4])))<1e-5
+}
+quietly igras full, `opts' reports(gls) level(90)
+matrix T = e(rec_subtotals)
+assert e(rec_rounds)==1 & T[1,8]==1 & T[2,8]==1 & T[3,8]==1
+assert e(rec_level)==90 & "`e(rec_reports)'"=="gls"
+matrix V = e(se)
+matrix L = e(lower)
+matrix X = e(X)
+assert reldif(X[1,2]-invnormal(.95)*V[1,2],L[1,2])<1e-12
+
+* Replay shows and keeps all results.
+quietly igras full, `opts' get(w) double
+mkmat w*, matrix(W)
+assert mreldif(e(X),W)==0 & "`e(seed_cmd)'"=="none"
+local all X X_seed gras_info se lower upper rec_rows rec_cols ///
+	rec_subtotals rec_info
+foreach m of local all {
+	matrix k_`m' = e(`m')
+}
+local before `"`e(rec_route)' `e(rec_reports)' `e(rec_notes)' `e(cmdline)'"'
+igras
+foreach m of local all {
+	mata: igras_cert_near(st_matrix("e(`m')"),st_matrix("k_`m'"),0, ///
+		"replay, `m'")
+}
+assert `"`e(rec_route)' `e(rec_reports)' `e(rec_notes)' `e(cmdline)'"'== ///
+	`"`before'"'
+assert "`e(cmd)'"=="igras" & e(rec_updates)==3 & e(sample)==1
+mata: igras_cert_case(saved,"tmpinvi_older_totals")
+quietly igras full, `opts'
+matrix K = e(X)
+local before `"`e(rec_notes)'"'
+igras, l2
+assert mreldif(e(X),K)==0 & "`e(seed_cmd)'"=="tmpinvl2"
+assert `"`e(rec_notes)'"'==`"`before'"' & "`e(rec_route)'"=="tmpinvi"
+
+* Totals and standard errors as variables or as one number; if and by.
+mata: igras_cert_case(saved,"missing_cells")
+quietly igras full, `opts'
+matrix K = e(X)
+matrix V = e(se)
+foreach x in brow serow arow {
+	svmat double c_`x', names(`x')
+	local opts : subinstr local opts "`x'(c_`x')" "`x'(`x'1)"
+}
+quietly set obs 6
+quietly replace brow1 = 5 in 6
+quietly igras full if _n<6, `opts'
+assert mreldif(e(X),K)==0 & e(sample)==(_n<5)
+mata: igras_cert_near(st_matrix("e(se)"),st_matrix("V"),0,"variables")
+quietly keep in 1/4
+quietly expand 2, generate(copy)
+sort copy, stable
+quietly by copy: igras full, `opts' get(w) double
+forvalues j=0/1 {
+	mkmat w* if copy==`j', matrix(W)
+	assert mreldif(W,K)==0
+}
+mata: igras_cert_case(saved,"noisy_totals")
+matrix two = J(4,1,2)
+local two : subinstr local opts "serow(c_serow)" "serow(two)"
+quietly igras full, `two'
+matrix K = e(X)
+local two : subinstr local opts "serow(c_serow)" "serow(2)"
+quietly igras full, `two'
+assert mreldif(e(X),K)==0
+
+* update keeps the known cells and fills in the others.
+mata: igras_cert_case(saved,"missing_cells")
+forvalues j=1/5 {
+	generate double old`j' = v`j'
+}
+quietly igras full, `opts' get(v1 v2 v3 v4 v5) double update
+matrix X = e(X)
+forvalues j=1/5 {
+	assert v`j'==cond(old`j'<.,old`j',X[_n,`j'])
+}
+
+* A cell that a total determines takes its sign from the total.
+matrix A = c_h3
+matrix A[2,3] = -A[2,3]
+matrix ar = A*J(5,1,1)
+matrix ac = J(1,4,1)*A
+clear
+quietly svmat double A, names(v)
+quietly replace v3 = . in 2
+quietly igras full, ival(v*) brow(ar) bcol(ac) arow(ar) acol(ac) ///
+	history(c_h1 c_h2 c_h3)
+assert mreldif(e(X_seed),A)<1e-10
+
+* One earlier table is enough; the notes say what is missing.
+mata: igras_cert_case(saved,"one_earlier_table")
+igras full, `opts'
+assert e(rec_updates)==1 & strpos(`"`e(rec_notes)'"',"instead of 3")
+
+* Wrong inputs are explained and leave no results.
+program define igras_cert_fails, eclass
+	version 16.0
+	args rc text old new opts
+	tempfile out
+	local width = c(linesize)
+	set linesize 255
+	local opts : subinstr local opts "`old'" "`new'"
+	quietly log using "`out'", text replace name(fails)
+	capture noisily igras full, `opts'
+	local found = _rc
+	quietly log close fails
+	set linesize `width'
+	mata: st_local("hit", ///
+		strofreal(any(strpos(cat(st_local("out")),st_local("text")):>0)))
+	if `found'!=`rc' | !`hit' | "`e(cmd)'"!="" {
+		display as error "expected `rc' (`text'), found `found'"
+		exit 9
+	}
+end
+mata: igras_cert_case(saved,"noisy_totals")
+quietly igras full, `opts'
+matrix K = e(X)
+mkmat v*, matrix(A)
+matrix ar = A*J(5,1,1)
+matrix ac = J(1,4,1)*A
+quietly igras full, `opts' arow(ar) acol(ac)
+assert mreldif(e(X),K)==0
+matrix ar = 1.1*ar
+igras_cert_fails 459 "its sums differ" "ival(v*)" ///
+	"ival(v*) arow(ar) acol(ac)" "`opts'"
+igras_cert_fails 198 "update needs missing cells" "ival(v*)" ///
+	"ival(v*) update" "`opts'"
+mata: igras_cert_case(saved,"gross_error_huber")
+matrix c_less = c_sub[1...,2...]
+matrix c_cut = c_h1[2...,1...]
+matrix c_more = 1.01*c_arow
+matrix c_nrow = -c_brow
+matrix c_ncol = -c_bcol
+local tables history(c_h1 c_h2 c_h3)
+igras_cert_fails 198 "subtotals need bsub()" "sub(c_sub)" "" "`opts'"
+igras_cert_fails 198 "need at least one earlier table" "`tables'" ///
+	"l2 r(1) alpha(1)" "`opts'"
+igras_cert_fails 459 "inconsistent grand totals" ///
+	"secol(c_secol) serow(c_serow)" "" "`opts'"
+igras_cert_fails 198 "sesub() must not be negative" "sesub(c_sesub)" ///
+	"sesub(-1)" "`opts'"
+igras_cert_fails 503 "one row per subtotal" "sub(c_sub)" "sub(c_less)" ///
+	"`opts'"
+igras_cert_fails 503 "c_cut must be a complete" "history(c_h1" ///
+	"history(c_cut" "`opts'"
+igras_cert_fails 198 "tmpinvi is not used here" "`tables'" ///
+	"`tables' l2 alpha(1)" "`opts'"
+igras_cert_fails 198 "acol() must hold 5 numbers" "acol(c_acol)" "" "`opts'"
+igras_cert_fails 459 "cannot be updated to the older totals" ///
+	"arow(c_arow)" "arow(c_more)" "`opts'"
+igras_cert_fails 459 "must have the same sign" "bcol(c_bcol) brow(c_brow)" ///
+	"bcol(c_ncol) brow(c_nrow)" "`opts'"
+igras_cert_fails 416 "noimpute requires a complete table" "`tables'" ///
+	"`tables' noimpute" "`opts'"
+igras_cert_fails 459 "bounds contradict the sign" "`tables'" ///
+	"`tables' upperbound(0)" "`opts'"
+igras_cert_fails 198 "reports() must be huber or gls" "`tables'" ///
+	"`tables' reports(ols)" "`opts'"
+igras_cert_fails 198 "conflict() must be error or rescale" "`tables'" ///
+	"`tables' conflict(mean)" "`opts'"
+igras_cert_fails 198 "level() must be between" "`tables'" ///
+	"`tables' level(5)" "`opts'"
+igras_cert_fails 198 "positive grasiterations()" "grasiterations(20000)" ///
+	"grasiterations(0)" "`opts'"
+program drop igras_cert_fails
+
+* A call with ival() is never a replay of older results.
+quietly igras full, `opts'
+capture igras, ival(v*)
+assert _rc==198 & "`e(cmd)'"==""
+* Observations without a total leave a complete table, as in tmpinvi. A name
+* that is both a matrix and a variable is the matrix.
+clear
+input double(a1 a2 a3 total)
+4 -1 3 13.75
+9 9 9 .
+1 -5 -2 -8.5
+end
+matrix W = (8,-.25,6 \ .5,-5,-4)
+quietly igras full, noimpute brow(total) bcol(pc) ival(a1-a3) grastol(1e-12)
+assert e(sample)==(total<.) & mreldif(e(X),W)<1e-10
+generate byte pr = 1
+igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
+assert mreldif(e(X),W)<1e-10
 display "iGRAS certification passed"

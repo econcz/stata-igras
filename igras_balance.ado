@@ -1,4 +1,4 @@
-*! version 1.0.4  19dec2026  I I Bolotov
+*! version 2.0.0  26dec2026  I I Bolotov
 program define igras_balance, rclass
 	version 16.0
 	/*
@@ -12,7 +12,7 @@ program define igras_balance, rclass
 		largest of 1, its target and its largest free cell.
 
 		Author: Ilya Bolotov, MBA, Ph.D.
-		Date: 19 December 2026
+		Date: 26 December 2026
 	*/
 	syntax name(name=seed) [if] [in], BROW(string) BCOL(string)            ///
 		[TOLerance(string) ITERations(integer 1000) EXACTdiagonal          ///
@@ -32,6 +32,9 @@ program define igras_balance, rclass
 		capture confirm matrix `b`side''
 		if !_rc {
 			matrix `b`side'mat' = `b`side''
+			capture confirm variable `b`side'', exact
+			if !_rc di as txt "note: `b`side'' is a matrix and a " ///
+				"variable; b`side'() uses the matrix"
 		}
 		else {
 			quietly mkmat `b`side'' `if' `in', matrix(`b`side'mat')
