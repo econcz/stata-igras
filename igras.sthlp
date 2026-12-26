@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.2  26dec2026}{...}
+{* *! version 2.0.2  27dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
