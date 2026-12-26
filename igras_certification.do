@@ -522,7 +522,7 @@ capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)
 assert _rc==416
 
 * Version 2.0: older totals, uncertain totals, subtotals and standard errors.
-* igras_cases.csv is shared by all ports: inputs and results of 19 calls, one
+* igras_cases.csv is shared by all ports: inputs and results of 25 calls, one
 * value per line (k: earlier table, i: row, j: column).
 findfile igras_cases.csv
 local cases `"`r(fn)'"'
@@ -664,12 +664,16 @@ void igras_cert_compare(string matrix saved, string scalar name)
 		}
 		else a = st_numscalar("e(rec_"+n+")")
 		igras_cert_near(a,v,anyof(("x","seed"),n) ? 1e-9 : 1e-8,name+" "+n)
+		// A zero cell of version 2.0 is zero, not almost zero.
+		if (n=="x" & substr(name,1,8)!="version1") {
+			igras_cert_near(a:==0,v:==0,0,name+", zero cells")
+		}
 	}
 }
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==19
+assert `: word count `names''==25
 foreach name of local names {
 	mata: igras_cert_case(saved,"`name'")
 	quietly igras full, `opts'
@@ -827,6 +831,26 @@ mata: igras_cert_case(saved,"one_earlier_table")
 igras full, `opts'
 assert e(rec_updates)==1 & strpos(`"`e(rec_notes)'"',"instead of 3")
 
+* Small errors are kept beside large cells, such as those of rounded totals.
+* With exact totals the first two subtotals determine each other.
+mata: igras_cert_case(saved,"rounded_totals")
+quietly igras full, `opts'
+mata: V = st_matrix("e(rec_rows)")[.,5] \ st_matrix("e(rec_cols)")[.,5] \ ///
+	st_matrix("e(rec_subtotals)")[.,5]
+mata: igras_cert_near((V:>.2):*(V:<.3),J(12,1,1),0,"rounded totals")
+local exact : subinstr local opts "secol(c_secol) serow(c_serow)" ""
+quietly igras full, `exact'
+mata: V = st_matrix("e(rec_rows)")[.,5] \ st_matrix("e(rec_cols)")[.,5]
+mata: igras_cert_near(V,J(9,1,0),0,"exact totals beside rounded subtotals")
+mata: igras_cert_near(st_matrix("e(rec_subtotals)")[.,5], ///
+	.29:/sqrt((2 \ 2 \ 1)),1e-5,"rounded subtotals")
+
+* An earlier table may predict the older one without error.
+mata: igras_cert_case(saved,"exact_history")
+quietly igras full, `opts'
+assert e(rec_a)==0 & e(rec_b)==0
+assert strpos(`"`e(rec_notes)'"',"phi was set to its lower limit")
+
 * Wrong inputs are explained and leave no results.
 program define igras_cert_fails, eclass
 	version 16.0
@@ -860,6 +884,21 @@ igras_cert_fails 459 "its sums differ" "ival(v*)" ///
 	"ival(v*) arow(ar) acol(ac)" "`opts'"
 igras_cert_fails 198 "update needs missing cells" "ival(v*)" ///
 	"ival(v*) update" "`opts'"
+mata: igras_cert_case(saved,"exact_subtotals")
+matrix c_sub[2,1] = J(1,15,0),J(1,5,1)
+matrix c_bsub[2,1] = 1.1*c_brow[4,1]
+igras_cert_fails 459 "exact subtotal 2 contradicts the totals or the" ///
+	"ival(v*)" "ival(v*)" "`opts'"
+quietly drop _all
+quietly set obs 3
+quietly generate double v1 = cond(_n==1,9,cond(_n==2,21,29))
+matrix c_brow = (10 \ 20 \ 30)
+matrix c_bcol = (61)
+matrix c_h1 = (8 \ 20 \ 30)
+local one ival(v1) brow(c_brow) bcol(c_bcol) secol(1) history(c_h1)
+quietly igras full, `one'
+igras_cert_fails 459 "no table meets the exact totals, exact subtotals" ///
+	"secol(1)" "secol(1) upperbound(5 . .)" "`one'"
 mata: igras_cert_case(saved,"gross_error_huber")
 matrix c_less = c_sub[1...,2...]
 matrix c_cut = c_h1[2...,1...]

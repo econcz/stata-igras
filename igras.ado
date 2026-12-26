@@ -373,23 +373,24 @@ struct _igras_old {
 }
 
 // Result of step 2: estimate = gain * given totals. S: variances of the
-// given totals, grow: variance from the growth of the totals.
+// given totals, grow*grow': covariance of the growth of the totals.
 struct _igras_total {
 	real colvector estimate, S
 	real matrix gain, grow
 	real scalar g, factor
 }
 
-struct _igras_cov {
-	real scalar nr
-	real colvector w
-	real matrix P, J, rest, of, R
-}
-
-struct _igras_added {
-	real scalar on, nr
-	real colvector w, D, u, o, var
-	real matrix P, Q
+// An independent source of error of the balanced table. kind 1: update of
+// the table (o: variances of its cells), 2: new totals and their growth, 3:
+// completion of the older table (o: variances of its missing cells, u:
+// their weights, D: new over older size). cell, line, group: variances of
+// the cells, totals and subtotals, size: of the cells before their errors
+// cancel. V: covariances of cells and subtotals, G: of the subtotals. The
+// other matrices belong to the products in _igras_times().
+struct _igras_source {
+	real scalar kind, nr
+	real colvector w, o, u, D, size, cell, line, group
+	real matrix P, J, rest, R, Q, V, G
 }
 
 void _igras_stop(real scalar rc, string scalar message)
@@ -447,9 +448,10 @@ real colvector _igras_quad(real matrix M, real scalar nr)
 	       colshape(M[|nr+1,1 \ n,nr|]',1))
 }
 
-// Generalized inverse of a symmetric matrix. It is scaled to a unit
-// diagonal first, so that lines of very different size are treated alike.
-real matrix _igras_pinv(real matrix G, real scalar tol)
+// Generalized inverse V*V' of a symmetric matrix: _igras_root() is V,
+// _igras_pinv() the product. The matrix is scaled to a unit diagonal first,
+// so that lines of very different size are treated alike.
+real matrix _igras_root(real matrix G, real scalar tol)
 {
 	real matrix V
 	real colvector d
@@ -461,9 +463,30 @@ real matrix _igras_pinv(real matrix G, real scalar tol)
 	d = d + (d:==0)
 	symeigensystem((G+G'):/(2*d*d'),V=.,e=.)
 	k = selectindex(e:>tol*max((e,0)))
-	if (!length(k)) return(J(rows(G),rows(G),0))
-	V = V[.,k]:/d:/sqrt(e[k])
+	if (!length(k)) return(J(rows(G),0,0))
+	return(V[.,k]:/d:/sqrt(e[k]))
+}
+
+real matrix _igras_pinv(real matrix G, real scalar tol)
+{
+	real matrix V
+	V = _igras_root(G,tol)
 	return(V*V')
+}
+
+// Variances v, computed as the difference of variances of a given size:
+// what is below 1e-10 of this size is rounding noise.
+real colvector _igras_clean(real colvector v, real colvector size)
+{
+	return(abs(v):*(size:>0):*(v:>1e-10*size))
+}
+
+// This size for b'P*N*P*b (N: variances, not negative) at every cell. If it
+// is itself zero but for rounding, the sum without signs gives the limit.
+real colvector _igras_size(real matrix P, real matrix N, real scalar nr)
+{
+	return(_igras_larger(_igras_quad(P*N*P,nr),
+		1e-4*_igras_quad(abs(P)*N*abs(P),nr)))
 }
 
 // ---- Step 1: complete the older table and learn from earlier ones --------
@@ -551,7 +574,8 @@ real colvector _igras_nonnegative(real colvector q, real colvector u,
 			"and acol() with the signs of the last earlier table; supply " +
 			"a cell that changed its sign")
 	}
-	return(best)
+	// Rounding noise in cells that are zero.
+	return(best:*(best:>1e-12*size))
 }
 
 // Cells z, value f and gradient g at the multipliers m.
@@ -618,34 +642,40 @@ void _igras_complete(struct _igras_old scalar old, real matrix unknown,
 	}
 }
 
-// Size-weighted variance of the log growth of the totals.
+// Size-weighted variance of the log growth of the totals; below 1e-24 it is
+// rounding noise.
 real scalar _igras_growth(real colvector u, real colvector v)
 {
 	real colvector k, w, l
+	real scalar tau2
 	k = selectindex((u:>0) :& (v:>0))
 	if (!length(k)) return(0)
 	w = u[k]/sum(u[k])
 	l = ln(v[k]:/u[k])
 	l = l:-sum(w:*l)
-	return(sum(w:*l:*l))
+	tau2 = sum(w:*l:*l)
+	return(tau2>1e-24 ? tau2 : 0)
 }
 
 // Errors of a GRAS update g of a table that is known (x): errors and sizes
 // relative to the mean size, and leverages.
 real matrix _igras_errors(real matrix g, real matrix x, real matrix skip)
 {
-	real colvector w, h
+	real colvector w, h, u
 	real scalar m
 	w = colshape(abs(g),1)
 	if (!any(w)) return(J(0,3,.))
 	m = mean(select(w,w:>0))
 	h = w:*_igras_quad(_igras_pinv(_igras_gram(w,rows(g)),1e-10),rows(g))
-	return(select((colshape(g-x,1)/m,w/m,h),
-	              (w:>0) :& (colshape(skip,1):==0) :& (h:<1-1e-12)))
+	u = colshape(g-x,1)
+	u = u:*(abs(u):>1e-12*w)
+	return(select((u/m,w/m,h),
+		(w:>0) :& (colshape(skip,1):==0) :& (h:<1-1e-12)))
 }
 
 // Variance law of these errors: a share c grows with the square of the
-// size, the rest with the size. Most likely c on a grid.
+// size, the rest with the size. Most likely c on a grid; the smallest one
+// if several are equally likely.
 real rowvector _igras_law(real matrix d)
 {
 	real colvector v
@@ -658,7 +688,7 @@ real rowvector _igras_law(real matrix d)
 		s = mean(d[.,1]:*d[.,1]:/v)
 		if (s==0) return((0,0))
 		f = rows(v)*ln(s) + sum(ln(v))
-		if (f<best) {
+		if (f<best-1e-6) {
 			best = f
 			law = (s*(1-c),s*c)
 		}
@@ -673,19 +703,21 @@ void _igras_learn(struct _igras_old scalar old,
                   real matrix miss, string scalar options)
 {
 	struct _igras_learned scalar l
-	real matrix A, O, known, d, g, x
+	real matrix A, O, known, d, e, g, x
 	real scalar n, k, rc
 	n = length(tables)
 	A = *tables[n]
 	O = *tables[n-1]
 	known = (!miss) :& (G:!=0)
 	l.on = 1
-	l.size = mean(select(colshape(abs(G),1),colshape(G,1):!=0))
+	l.size = any(G) ? mean(select(colshape(abs(G),1),colshape(G,1):!=0)) : 0
 	l.phi = sum(known:*(A-G):*(A-G))/sum(known:*abs(G))
-	if (l.phi>=. | l.phi<1e-12*l.size) {
-		l.phi = 1e-12*l.size
+	// Errors below 0.01% of a mean cell: a smaller phi would make step 4
+	// almost singular, so that rounding decides.
+	if (l.phi>=. | l.phi<1e-8*l.size) {
+		l.phi = 1e-8*l.size
 		old.notes = old.notes,"the last earlier table predicts the older " +
-			"table without error"
+			"table without error: phi was set to its lower limit"
 	}
 	d = _igras_errors(G,A,miss)
 	l.updates = rows(d)>0
@@ -697,8 +729,9 @@ void _igras_learn(struct _igras_old scalar old,
 				"updated to the next one and was left out",k)
 			continue
 		}
-		d = d \ _igras_errors(g,x,J(rows(x),cols(x),0))
-		l.updates = l.updates + 1
+		e = _igras_errors(g,x,J(rows(x),cols(x),0))
+		d = d \ e
+		l.updates = l.updates + (rows(e)>0)
 	}
 	if (rows(d)) l.law = _igras_law(d)
 	if (l.updates>0 & l.updates<3) {
@@ -730,14 +763,15 @@ real matrix _igras_parts(real matrix live)
 		for (j=1; j<=cols(live); j++) b[j] = min(select(a,live[.,j]))
 		n = a
 		for (i=1; i<=rows(live); i++) {
-			n[i] = min((select(b,live[i,.]),a[i]))
+			// min() inside: with one column an empty selection has no row.
+			n[i] = min((a[i],min(select(b,live[i,.]))))
 		}
 		if (n==a) break
 		a = n
 	}
 	// A row without cells belongs to no part.
 	a = a:/(rowsum(live):>0)
-	id = uniqrows(select(a,a:<.))
+	id = any(a:<.) ? uniqrows(select(a,a:<.)) : J(0,1,.)
 	N = J(rows(live)+cols(live),rows(id),0)
 	for (k=1; k<=rows(id); k++) {
 		N[.,k] = (a:==id[k]) \ -(b':==id[k])
@@ -756,6 +790,12 @@ real scalar _igras_gap(real matrix N, real colvector b)
 	return(cols(N) ? max(abs(N'*b)) : 0)
 }
 
+// Sums of cells of both signs can be zero but for rounding.
+real scalar _igras_whole(real colvector x)
+{
+	return(abs(sum(x))>1e-12*sum(abs(x)) ? sum(x) : 0)
+}
+
 // z: older table without its fixed cells; b0, s0: new totals and standard
 // errors, net of fixed cells.
 struct _igras_total scalar _igras_totals(real colvector z,
@@ -764,7 +804,7 @@ struct _igras_total scalar _igras_totals(real colvector z,
 	real scalar tol, real scalar nr, string rowvector notes)
 {
 	struct _igras_total scalar t
-	real matrix N, H, Q, close
+	real matrix N, H, Q, S, close
 	real colvector b, s, empty, gone, v, q, m
 	real rowvector sums
 	real scalar n, i, ratio
@@ -784,7 +824,7 @@ struct _igras_total scalar _igras_totals(real colvector z,
 	}
 	b = b0:*!empty
 	s = s0:*!empty
-	sums = (sum(b[|1 \ nr|]),sum(b[|nr+1 \ n|]))
+	sums = (_igras_whole(b[|1 \ nr|]),_igras_whole(b[|nr+1 \ n|]))
 	t.gain = I(n)
 	t.S = s:*s
 	t.grow = J(n,n,0)
@@ -833,107 +873,185 @@ struct _igras_total scalar _igras_totals(real colvector z,
 			"as unknown"
 	}
 	else {
-		ratio = (sums[1]+sums[2])/2/sum(z)
-		if (ratio>=. | ratio<=0) {
+		ratio = (sums[1]+sums[2])/2*_igras_whole(z)
+		if (ratio<=0) {
 			_igras_stop(459,"the grand totals of the older table and of the " +
 				"new totals must have the same sign")
 		}
+		ratio = (sums[1]+sums[2])/2/_igras_whole(z)
 		m = _igras_of(z,nr)*ratio
 		H = _igras_gram(abs(z)*ratio,nr)
-		t.grow = H*((J(nr,1,l.tau2[1]) \ J(n-nr,1,l.tau2[2])):*H)
-		Q = _igras_pinv(t.grow+l.phi*H+diag(t.S),1e-13)
+		t.grow = H:*sqrt((J(1,nr,l.tau2[1]),J(1,n-nr,l.tau2[2])))
+		// The gap says nothing about the growth and is closed first: with
+		// it Q is almost singular if the errors of the totals are small.
+		// The errors that are left have the covariance S. Its diagonal is
+		// the sum of the other entries: a difference of variances would
+		// lose digits.
+		S = close:*t.S'
+		_diag(S,0)
+		_diag(S,rowsum(abs(S)))
+		Q = _igras_pinv(t.grow*t.grow'+l.phi*H+S,1e-13)
 		q = Q*m
-		t.g = sum(q:*b)/sum(q:*m)
-		t.gain = close*(I(n) - t.S:*(Q-q*q'/sum(q:*m)))
+		t.g = sum(q:*(close*b))/sum(q:*m)
+		t.gain = (I(n) - S*(Q-q*q'/sum(q:*m)))*close
 	}
 	t.estimate = close*(t.gain*b)
+	t.estimate = t.estimate:*
+		!((s:>0) :& (abs(t.estimate):<=1e-12*max(abs(b))))
 	return(t)
 }
 
 // ---- Covariance of the error of the balanced table -----------------------
 
-// Three sources: errors of the update (cell variances om), growth of the
-// totals (grow) and errors of the new totals (S).
-struct _igras_cov scalar _igras_covariance(real colvector w,
+// M without its entries up to 1e-10 of size, which are rounding noise.
+real matrix _igras_trim(real matrix M, real matrix size)
+{
+	return(M:*(abs(M):>1e-10*size))
+}
+
+// The errors have up to three independent sources: the update of the table,
+// the new totals (errors S, growth of the totals grow) and the completion
+// of the older table. Rounding noise is removed source by source: an error
+// that is known and small, such as that of a rounded total, must not vanish
+// beside a large one. This is the source of the totals.
+struct _igras_source scalar _igras_covariance(real colvector w,
 	struct _igras_total scalar t, real scalar nr)
 {
-	struct _igras_cov scalar v
-	v.nr = nr
-	v.w = w
-	v.P = _igras_pinv(_igras_gram(w,nr),1e-10)
-	v.J = v.P*t.gain
-	v.rest = I(rows(v.P)) - t.gain
-	v.of = t.gain*(t.S:*t.gain') + v.rest*t.grow*v.rest'
-	v.R = v.P*v.of*v.P
-	return(v)
+	struct _igras_source scalar p
+	real matrix gain, grow, of
+	p.kind = 2
+	p.nr = nr
+	p.w = w
+	p.P = _igras_pinv(_igras_gram(w,nr),1e-10)
+	// A share below 1e-10 adds less than 1e-10 of the variance of a total.
+	gain = _igras_trim(t.gain,1)
+	p.J = p.P*gain
+	p.rest = _igras_trim(I(rows(gain))-gain,1)
+	grow = _igras_trim(p.rest*t.grow,abs(p.rest)*abs(t.grow))
+	of = gain*(t.S:*gain') + grow*grow'
+	p.R = p.P*of*p.P
+	p.size = w:*w:*_igras_size(p.P,diag(diagonal(of)),nr)
+	p.cell = _igras_clean(w:*w:*_igras_quad(p.R,nr),p.size)
+	p.line = diagonal(of)
+	return(p)
 }
 
-real colvector _igras_variances(struct _igras_cov scalar v,
-                                real colvector om)
+// Source of the update with cell variances om. p: source of the totals.
+struct _igras_source scalar _igras_updated(struct _igras_source scalar p,
+	real colvector om)
 {
-	return(om - 2*v.w:*om:*_igras_quad(v.J,v.nr) +
-	       v.w:*v.w:*_igras_quad(v.J*_igras_gram(om,v.nr)*v.J'+v.R,v.nr))
+	struct _igras_source scalar q
+	real matrix G
+	q = p
+	q.kind = 1
+	q.o = om
+	q.size = om
+	G = _igras_gram(om,p.nr)
+	q.cell = _igras_clean(om - 2*p.w:*om:*_igras_quad(p.J,p.nr) +
+		p.w:*p.w:*_igras_quad(p.J*G*p.J',p.nr),om)
+	q.line = _igras_clean(rowsum((p.rest*G):*p.rest),
+		rowsum((abs(p.rest)*G):*abs(p.rest)))
+	return(q)
 }
 
-// Covariance matrix times x.
-real matrix _igras_times(struct _igras_cov scalar v, real colvector om,
-                         real matrix x)
+// Source of the completion of the older table. o: variances of the missing
+// cells there, u: their weights, D: new over older size.
+struct _igras_source scalar _igras_imputation(real colvector w,
+	real matrix P, real colvector D, real colvector u, real colvector o,
+	real scalar nr)
 {
-	real matrix bx, z
-	bx = _igras_of(v.w:*x,v.nr)
-	z = om:*(x - _igras_back(v.J'*bx,v.nr))
-	return(z + v.w:*_igras_back(v.R*bx-v.J*_igras_of(z,v.nr),v.nr))
-}
-
-// Further errors from the completion of the older table. o: variances of
-// the missing cells there, u: their weights, D: new over older size.
-struct _igras_added scalar _igras_imputation(real colvector w, real matrix P,
-	real colvector D, real colvector u, real colvector o, real scalar nr)
-{
-	struct _igras_added scalar e
+	struct _igras_source scalar p
 	real matrix A, Go, Gd, N
-	e.on = 1
-	e.nr = nr
-	e.w = w
-	e.P = P
-	e.D = D
-	e.u = u
-	e.o = o
-	e.Q = _igras_pinv(_igras_gram(u,nr),1e-10)
-	A = _igras_gram(D:*u,nr)*e.Q
+	p.kind = 3
+	p.nr = nr
+	p.w = w
+	p.P = P
+	p.D = D
+	p.u = u
+	p.o = o
+	p.Q = _igras_pinv(_igras_gram(u,nr),1e-10)
+	A = _igras_gram(D:*u,nr)*p.Q
 	Go = _igras_gram(o,nr)
 	Gd = _igras_gram(D:*o,nr)
-	N = _igras_gram(D:*D:*o,nr) - A*Gd - Gd*A' + A*Go*A'
-	e.var = w:*w:*_igras_quad(P*N*P,nr) +
-		D:*D:*(o - 2*u:*o:*_igras_quad(e.Q,nr) +
-		       u:*u:*_igras_quad(e.Q*Go*e.Q,nr)) -
+	N = _igras_gram(D:*D:*o,nr)
+	p.size = D:*D:*o + w:*w:*_igras_size(P,N,nr)
+	N = N - A*Gd - Gd*A' + A*Go*A'
+	p.cell = _igras_clean(w:*w:*_igras_quad(P*N*P,nr) +
+		D:*D:*(o - 2*u:*o:*_igras_quad(p.Q,nr) +
+			u:*u:*_igras_quad(p.Q*Go*p.Q,nr)) -
 		2*D:*w:*(o:*(D:*_igras_quad(P,nr)-_igras_quad(P*A,nr)) -
-		         u:*_igras_quad(e.Q*(Gd-Go*A')*P,nr))
-	return(e)
+			u:*_igras_quad(p.Q*(Gd-Go*A')*P,nr)),p.size)
+	p.line = J(rows(P),1,0)
+	return(p)
 }
 
-real matrix _igras_added_times(struct _igras_added scalar e, real matrix x)
+// Covariance matrix of a source times x.
+real matrix _igras_times(struct _igras_source scalar p, real matrix x)
 {
 	real matrix a
-	a = e.D:*(x - _igras_back(e.P*_igras_of(e.w:*x,e.nr),e.nr))
-	a = e.o:*(a - _igras_back(e.Q*_igras_of(e.u:*a,e.nr),e.nr))
-	a = e.D:*(a - e.u:*_igras_back(e.Q*_igras_of(a,e.nr),e.nr))
-	return(a - e.w:*_igras_back(e.P*_igras_of(a,e.nr),e.nr))
+	if (p.kind==1) {
+		a = p.o:*(x - _igras_back(p.J'*_igras_of(p.w:*x,p.nr),p.nr))
+		return(a - p.w:*_igras_back(p.J*_igras_of(a,p.nr),p.nr))
+	}
+	if (p.kind==2) {
+		return(p.w:*_igras_back(p.R*_igras_of(p.w:*x,p.nr),p.nr))
+	}
+	a = p.D:*(x - _igras_back(p.P*_igras_of(p.w:*x,p.nr),p.nr))
+	a = p.o:*(a - _igras_back(p.Q*_igras_of(p.u:*a,p.nr),p.nr))
+	a = p.D:*(a - p.u:*_igras_back(p.Q*_igras_of(a,p.nr),p.nr))
+	return(a - p.w:*_igras_back(p.P*_igras_of(a,p.nr),p.nr))
+}
+
+// Sums of the cells x: 1 = the cells themselves, 2 = totals, 3 = subtotals.
+real matrix _igras_part(real scalar part, real matrix x, real matrix L,
+	real scalar nr)
+{
+	if (part==1) return(x)
+	return(part==2 ? _igras_of(x,nr) : L*x)
+}
+
+// Variances of these sums before their errors cancel.
+real colvector _igras_before(struct _igras_source scalar p,
+	real scalar part, real matrix L)
+{
+	real colvector v
+	if (p.kind==1) return(_igras_part(part,p.size,L,p.nr))
+	v = _igras_part(part,sqrt(p.size),L,p.nr)
+	return(v:*v)
+}
+
+// Covariances of cells and subtotals, and of the subtotals, by source.
+void _igras_sources(struct _igras_source rowvector parts, real matrix L)
+{
+	real scalar i
+	for (i=1; i<=length(parts); i++) {
+		parts[i].V = J(cols(L),0,0)
+		parts[i].G = J(0,0,0)
+		parts[i].group = J(0,1,0)
+		if (!rows(L)) continue
+		parts[i].V = _igras_times(parts[i],L')
+		parts[i].G = L*parts[i].V
+		parts[i].group = _igras_clean(diagonal(parts[i].G),
+			_igras_before(parts[i],3,L))
+	}
 }
 
 // ---- Step 4: subtotals and limits of the cells ---------------------------
 
 // Point nearest to x0 with lo <= x <= hi in the metric of the covariance
 // matrix after the subtotals (gain K, covariances VL): dual active-set
-// method of Goldfarb and Idnani (1983). The solution is unique. held: cells
-// at a limit.
+// method of Goldfarb and Idnani (1983). The solution is unique. cell:
+// variances of the cells; a cell without variance cannot move.
 real colvector _igras_limited(real colvector x0, real colvector lo,
-	real colvector hi, real colvector tol, struct _igras_cov scalar v,
-	real colvector om, real matrix K, real matrix VL, real colvector held)
+	real colvector hi, real colvector tol,
+	struct _igras_source rowvector parts, real colvector cell,
+	real matrix K, real matrix VL)
 {
-	real matrix A
-	real colvector x, side, nu, over, a, r, z, at, keep
+	string scalar none
+	real matrix A, V
+	real colvector x, held, side, nu, over, a, r, z, at, keep
 	real scalar k, p, s, own, full, step, i, j
+	none = "no table meets the exact totals, exact subtotals and bounds"
 	x = x0
 	held = side = nu = J(0,1,.)
 	A = J(rows(x),0,.)
@@ -944,27 +1062,32 @@ real colvector _igras_limited(real colvector x0, real colvector lo,
 		if (over[p]<=0) {
 			if (!rows(held)) return(_igras_smaller(_igras_larger(x,lo),hi))
 			at = (side:>0):*lo[held] + (side:<0):*hi[held]
-			x = x0 + A*(_igras_pinv(side:*A[held,.],1e-14)*
-			            (side:*(at-x0[held])))
+			V = _igras_root(side:*A[held,.],1e-14)
+			x = x0 + A*V*(V'*(side:*(at-x0[held])))
 			x = _igras_smaller(_igras_larger(x,lo),hi)
 			x[held] = at
 			return(x)
 		}
-		s = lo[p]>x[p] ? 1 : -1
+		// Covariances of cell p with all cells.
+		z = J(rows(x),1,0)
+		z[p] = 1
 		a = J(rows(x),1,0)
-		a[p] = 1
-		a = _igras_times(v,om,a)
+		for (i=1; i<=length(parts); i++) a = a + _igras_times(parts[i],z)
+		a = a:*(cell:>0)
 		if (cols(K)) a = a - K*VL[p,.]'
+		s = lo[p]>x[p] ? 1 : -1
 		a = s*a
 		own = 0
 		while (1) {
 			z = a
 			if (rows(held)) {
-				r = _igras_pinv(side:*A[held,.],1e-14)*(side:*a[held])
+				V = _igras_root(side:*A[held,.],1e-14)
+				r = V*(V'*(side:*a[held]))
+				r = r:*(abs(r):>1e-12*(abs(V)*(abs(V)'*abs(a[held]))))
 				z = a - A*r
 			}
 			full = .
-			if (s*z[p]>1e-12*s*a[p]) {
+			if (cell[p]>0 & s*z[p]>1e-10*cell[p]) {
 				full = (s>0 ? lo[p]-x[p] : x[p]-hi[p])/(s*z[p])
 			}
 			step = full
@@ -977,13 +1100,22 @@ real colvector _igras_limited(real colvector x0, real colvector lo,
 				}
 			}
 			if (step>=.) {
-				_igras_stop(459,"no table meets the exact totals, exact " +
-					"subtotals and bounds")
+				// Exact information determines this cell: it can only miss
+				// its limit by rounding.
+				if (over[p]>1e4*tol[p]) _igras_stop(459,none)
+				a = tol
+				a[p] = 1e300
+				return(_igras_limited(x0,lo,hi,a,parts,cell,K,VL))
 			}
 			if (full<.) x = x + step*z
 			if (rows(held)) nu = nu - step*r
 			own = own + step
 			if (!j) break
+			if (rows(held)==1) {
+				held = side = nu = J(0,1,.)
+				A = J(rows(x),0,.)
+				continue
+			}
 			keep = selectindex((1::rows(held)):!=j)
 			held = held[keep]
 			side = side[keep]
@@ -995,41 +1127,64 @@ real colvector _igras_limited(real colvector x0, real colvector lo,
 		nu = nu \ own
 		A = A,a
 	}
-	_igras_stop(430,"the limits of the cells could not be met")
+	_igras_stop(459,none)
 }
 
-// Move the balanced table y to the subtotals b (standard errors s, cells
-// L) and into its limits. om: cell variances. K: gain, s1: variances of
-// the subtotals in the last round.
-real colvector _igras_subtotals(real colvector y, real colvector om,
-	struct _igras_cov scalar v, real matrix L, real colvector b,
-	real colvector s, real colvector lo, real colvector hi,
-	string scalar reports, real colvector held, real matrix K,
-	real colvector s1, real scalar rounds)
+// Exact subtotals that the table x misses. y: balanced table.
+real colvector _igras_missed(real colvector x, real matrix L,
+	real colvector b, real colvector s, real colvector y)
 {
-	real matrix VL, G
-	real colvector tol, gap, use, x, s2, wrong
+	return((s:==0) :&
+		(abs(b-L*x):>1e-6*_igras_larger(abs(b),L*abs(y))))
+}
+
+// Move the balanced table y to the subtotals b (standard errors s, cells L)
+// and into its limits. parts: sources of error (update, totals). K: gain,
+// s1: variances of the subtotals in the last round. exact: cells, totals
+// and subtotals that exact information determines, one below the other.
+real colvector _igras_subtotals(real colvector y,
+	struct _igras_source rowvector parts, real matrix L, real colvector b,
+	real colvector s, real colvector lo, real colvector hi,
+	string scalar reports, real matrix K, real colvector s1,
+	real scalar rounds, real colvector exact)
+{
+	real matrix VL, G, V
+	real colvector tol, gap, cell, use, x, s2
 	tol = 1e-10*_igras_larger(abs(y),1e-4*max(abs(y)))
 	gap = b - L*y
-	VL = J(rows(y),0,.)
-	use = J(0,1,.)
-	if (rows(b)) {
-		VL = _igras_times(v,om,L')
-		G = L*VL
-		// A subtotal that the totals determine cannot move the table.
-		use = selectindex(diagonal(G)+s:*s:>1e-12*(L*om))
-	}
+	_igras_sources(parts,L)
+	cell = parts[1].cell + parts[2].cell
+	use = parts[1].group + parts[2].group
+	exact = (cell \ (parts[1].line+parts[2].line) \ use):==0
+	use = selectindex(use:>0)
+	// Exact information determines the cells and subtotals without variance:
+	// they cannot move and cannot move the table.
+	G = parts[1].G + parts[2].G
+	VL = parts[1].V + parts[2].V
+	if (rows(b)) VL = VL:*(cell:>0)
 	s1 = s:*s
 	for (rounds=1; rounds<=300; rounds++) {
 		K = J(rows(y),rows(b),0)
 		if (length(use)) {
-			K[.,use] = VL[.,use]*_igras_pinv(G[use,use]+diag(s1[use]),1e-12)
+			// Not _igras_pinv(): this product keeps its digits if some
+			// subtotals almost determine each other.
+			V = _igras_root(G[use,use]+diag(s1[use]),1e-12)
+			K[.,use] = VL[.,use]*V*V'
 		}
 		x = rows(b) ? y + K*gap : y
-		held = J(0,1,.)
-		if (any((x:<lo-tol) :| (x:>hi+tol))) {
-			x = _igras_limited(x,lo,hi,tol,v,om,K,VL,held)
+		if (any(_igras_missed(x,L,b,s,y))) {
+			_igras_stop(459,sprintf("exact subtotal %g contradicts the " +
+				"totals or the other exact subtotals",
+				selectindex(_igras_missed(x,L,b,s,y))[1]))
 		}
+		if (any((x:<lo-tol) :| (x:>hi+tol))) {
+			x = _igras_limited(x,lo,hi,tol,parts,cell,K,VL)
+			if (any(_igras_missed(x,L,b,s,y))) {
+				_igras_stop(459,"no table meets the exact totals, exact " +
+					"subtotals and bounds")
+			}
+		}
+		x = _igras_smaller(_igras_larger(x,lo),hi)
 		if (reports=="gls" | !any(s)) break
 		s2 = _igras_larger(s:*s,s:*abs(b-L*x)/1.345)
 		if (max(select(abs(s2-s1):/(s:*s),s:>0))<=1e-6) break
@@ -1037,12 +1192,6 @@ real colvector _igras_subtotals(real colvector y, real colvector om,
 			_igras_stop(430,"the weights of the subtotals did not settle")
 		}
 		s1 = rounds>60 ? sqrt(s1:*s2) : s2
-	}
-	wrong = selectindex((s:==0) :&
-		(abs(b-L*x):>1e-6*_igras_larger(abs(b),L*abs(x))))
-	if (length(wrong)) {
-		_igras_stop(459,sprintf("exact subtotal %g contradicts the totals, " +
-			"the other exact subtotals or the bounds",wrong[1]))
 	}
 	return(x)
 }
@@ -1066,46 +1215,38 @@ void _igras_cell_limits(real colvector y, real colvector lo,
 
 // ---- Standard errors -----------------------------------------------------
 
-// Standard errors of cells, totals and subtotals after step 4. K: gain of
-// the subtotals, s1: their variances in the last round.
-void _igras_standard(real colvector om, struct _igras_cov scalar v,
-	struct _igras_added scalar e, real matrix L, real matrix K,
-	real colvector s1, real colvector S, real colvector cell,
-	real colvector line, real colvector group)
+// Standard errors after step 4: cells, totals and subtotals, one below the
+// other. K: gain of the subtotals, s1: their variances in the last round.
+// exact: what exact information determines, it has no error.
+real colvector _igras_standard(struct _igras_source rowvector parts,
+	real matrix L, real matrix K, real colvector s1, real colvector exact)
 {
-	real matrix V1, KQ
-	real colvector free
-	free = om
-	cell = _igras_variances(v,om)
-	if (e.on) {
-		free = free + e.var
-		cell = cell + e.var
+	real matrix k
+	real colvector v, d, se
+	real scalar nr, part, i
+	if (!rows(L)) {
+		v = J(rows(exact),1,0)
+		for (i=1; i<=length(parts); i++) {
+			v = v + (parts[i].cell \ parts[i].line)
+		}
+		return(sqrt(v):*!exact)
 	}
-	line = diagonal(v.of + v.rest*_igras_gram(om,v.nr)*v.rest')
-	group = J(0,1,.)
-	if (rows(L)) {
-		V1 = _igras_times(v,om,L')
-		if (e.on) V1 = V1 + _igras_added_times(e,L')
-		KQ = K*(L*V1+diag(s1))
-		group = _igras_root(_igras_after(diagonal(L*V1),L*K,L*V1,L*KQ),
-		                    L*free)
-		line = _igras_after(line,_igras_of(K,v.nr),_igras_of(V1,v.nr),
-		                    _igras_of(KQ,v.nr))
-		cell = _igras_after(cell,K,V1,KQ)
+	nr = parts[1].nr
+	_igras_sources(parts,L)
+	se = J(0,1,.)
+	for (part=1; part<=3; part++) {
+		k = _igras_part(part,K,L,nr)
+		v = (k:*k)*s1
+		for (i=1; i<=length(parts); i++) {
+			d = part==1 ? parts[i].cell :
+				(part==2 ? parts[i].line : parts[i].group)
+			d = d + rowsum(k:*(k*parts[i].G -
+				2*_igras_part(part,parts[i].V,L,nr)))
+			v = v + _igras_clean(d,_igras_before(parts[i],part,L))
+		}
+		se = se \ sqrt(v)
 	}
-	cell = _igras_root(cell,free)
-	line = _igras_root(line,diagonal(_igras_gram(om,v.nr))+S)
-}
-
-real colvector _igras_after(real colvector d, real matrix k, real matrix v,
-                            real matrix kq)
-{
-	return(d - 2*rowsum(k:*v) + rowsum(kq:*k))
-}
-
-real colvector _igras_root(real colvector v, real colvector free)
-{
-	return(sqrt(abs(v):*(v:>1e-10*free)))
+	return(se:*!exact)
 }
 
 // Interval of a given level around the estimates.
@@ -1330,7 +1471,11 @@ struct _igras_old scalar _igras_older(real colvector b, real scalar nr,
 			_igras_stop(459,"iGRAS requires a complete fit without " +
 				"replaced cells")
 		}
-		old.Z = st_matrix("e(X)")
+		// Rounding noise of the fit in cells that are zero there.
+		x = colshape(st_matrix("e(X)"),1)
+		k = selectindex(abs(x):<=1e-12*max(abs(x)))
+		if (length(k)) x[k] = J(length(k),1,0)
+		old.Z = colshape(x,nc)
 		old.notes = old.notes,"the missing cells were filled in by TMPinvi " +
 			"from the " + (given ? "older" : "new") + " totals " +
 			(rescaled ? "(rescaled to their mean) " : "") +
@@ -1381,16 +1526,16 @@ void _igras_reconcile(string scalar touse)
 {
 	struct _igras_old scalar old
 	struct _igras_total scalar t
-	struct _igras_cov scalar v
-	struct _igras_added scalar e
+	struct _igras_source scalar v
+	struct _igras_source rowvector parts
 	string scalar options
 	string rowvector notes, r, c, columns
 	real matrix L, K, group
 	real colvector b, s, bsub, ssub, lo, hi, fixed, offset, Z, z, net
-	real colvector target, plus, minus, bad, y, w, x, held, at, s1, om, u, D
-	real colvector cell, line, part, sums
+	real colvector target, plus, minus, bad, y, w, x, off, held, s1, exact
+	real colvector u, se, cell, line, part, sums
 	real rowvector law
-	real scalar nr, nc, n, k, tol, level, rounds, rc, size
+	real scalar nr, nc, n, k, tol, level, rounds, rc
 	tol = strtoreal(st_local("grastolerance"))
 	level = strtoreal(st_local("level"))/100
 	options = "tolerance(" + st_local("grastolerance") + ") iterations(" +
@@ -1453,52 +1598,60 @@ void _igras_reconcile(string scalar touse)
 
 	// Step 4.
 	w = abs(y)
-	x = y
-	held = selectindex(colshape(old.open,1) :& (y:==0) :& !fixed)
-	if (!length(held)) held = J(0,1,.)
 	lo = lo:*!fixed
 	hi = hi:*!fixed
 	_igras_cell_limits(y,lo,hi)
+	x = _igras_smaller(_igras_larger(y,lo),hi)
+	off = abs(y-x):/_igras_larger(w,max((1e-4*max(w),1e-300)))
 	v = _igras_covariance(w,t,nr)
 	K = J(rows(y),k,0)
 	s1 = ssub:*ssub
+	exact = J(rows(y)+n+k,1,0)
 	rounds = 0
-	if (k | any((y:<lo) :| (y:>hi))) {
-		if (!old.learned.on & (any(ssub) | any(s))) {
+	if (k | any(off:>1e-10)) {
+		if (!old.learned.on & (any(ssub) |
+			(any(s) & (k | any(off:>1e-6))))) {
 			_igras_stop(198,"subtotals with standard errors, and subtotals " +
 				"or bounds together with uncertain totals, need at least " +
 				"one earlier table in history(): without it the size of " +
 				"the update errors is unknown")
 		}
-		om = old.learned.on ? old.learned.phi*w : w
-		x = _igras_subtotals(y,om,v,L,bsub-L*offset,ssub,lo,hi,
-			st_local("reports"),at,K,s1,rounds)
-		held = held \ at
+		parts = _igras_source(1,2)
+		parts[1] = _igras_updated(v,(old.learned.on ? old.learned.phi : 1)*w)
+		parts[2] = v
+		x = _igras_subtotals(y,parts,L,bsub-L*offset,ssub,lo,hi,
+			st_local("reports"),K,s1,rounds,exact)
 	}
-	if (rows(held)) {
+	// Cells at a limit, also those that the older table or the update put
+	// there.
+	held = selectindex(((w:>0) :& ((x:<=lo+1e-6*w) :| (x:>=hi-1e-6*w))) :|
+		(colshape(old.open,1) :& (y:==0) :& !fixed))
+	if (length(held)) {
 		old.notes = old.notes,sprintf("%g cell%s at a limit: no standard " +
-			"error there",rows(held),(rows(held)>1 ? "s are" : " is"))
+			"error there",length(held),(length(held)>1 ? "s are" : " is"))
 	}
 
 	// Standard errors.
-	cell = J(rows(y),1,.)
-	line = J(n,1,.)
-	part = J(k,1,.)
+	se = J(rows(y)+n+k,1,.)
 	law = (.,.)
 	if (old.learned.on & length(old.learned.law)) {
-		size = any(w) ? mean(select(w,w:>0)) : 0
-		law = old.learned.law:*(size,1)
-		e.on = 0
+		law = old.learned.law:*((any(w) ? mean(select(w,w:>0)) : 0),1)
+		parts = _igras_source(1,2+any(old.u))
+		parts[1] = _igras_updated(v,law[1]*w+law[2]*w:*w)
+		parts[2] = v
 		if (any(old.u)) {
 			u = colshape(old.u,1)
-			D = editmissing(w:/abs(z),0):*(u:>0)
-			e = _igras_imputation(w,v.P,D,u,
+			parts[3] = _igras_imputation(w,v.P,
+				editmissing(w:/abs(z),0):*(u:>0),u,
 				old.learned.law[1]*old.learned.size*u +
 				old.learned.law[2]*u:*u,nr)
 		}
-		_igras_standard(law[1]*w+law[2]*w:*w,v,e,L,K,s1,t.S,cell,line,part)
-		if (rows(held)) cell[held] = J(rows(held),1,.)
+		se = _igras_standard(parts,L,K,s1,exact)
+		if (length(held)) se[held] = J(length(held),1,.)
 	}
+	cell = se[|1 \ rows(y)|]
+	line = se[|rows(y)+1 \ rows(y)+n|]
+	part = k ? se[|rows(y)+n+1 \ rows(se)|] : J(0,1,.)
 
 	// Result.
 	x = x + offset
@@ -1524,7 +1677,7 @@ void _igras_reconcile(string scalar touse)
 	}
 	_igras_store("rec_info",(t.g,(old.learned.on ? sqrt(old.learned.tau2') :
 		(.,.)),old.learned.phi,law,t.factor,
-		(old.learned.on ? old.learned.updates : 0),rows(held),rounds,
+		(old.learned.on ? old.learned.updates : 0),length(held),rounds,
 		100*level),"r1",
 		tokens("g tau_row tau_col phi a b factor updates held rounds level"))
 	st_local("route",old.route)
