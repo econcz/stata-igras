@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.0.4  19dec2026}{...}
+{* *! version 2.0.0  26dec2026}{...}
 {viewerjumpto "Syntax" "igras_balance##syntax"}{...}
 {viewerjumpto "Description" "igras_balance##description"}{...}
 {viewerjumpto "Methods" "igras_balance##methods"}{...}
@@ -298,8 +298,9 @@ precision; rescale the data.{p_end}
 {phang}
 {bf:GRAS: row and column grand totals disagree} (459){p_end}
 {pmore}
-The row and column totals must have the same sum (within the
-tolerance).{p_end}
+The row and column totals must have the same sum (within the tolerance). If
+they are uncertain, {helpb igras} can reconcile them ({cmd:serow()} and
+{cmd:secol()}, or {cmd:conflict(rescale)}).{p_end}
 
 {phang}
 {bf:GRAS: residual target incompatible with free-cell signs or zeros} (459){p_end}
@@ -347,6 +348,13 @@ only to the precision of the cells.{p_end}
 many thousands of sweeps.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.0.0}
+
+{pstd}
+The version number follows that of {helpb igras}, which now also takes
+uncertain totals, subtotals and earlier tables and returns standard errors. The
+results of {cmd:igras_balance} are unchanged.
+
 {title:What's new in version 1.0.4}
 
 {pstd}

@@ -1330,16 +1330,17 @@ void _igras_summary()
 	}
 	x = st_matrix("e(rec_subtotals)")
 	if (rows(x)) {
-		printf("{txt}Subtotals: {res}%g{txt} (%s), largest change {res}%s" +
-			"{txt} stated standard errors, smallest weight {res}%s\n",
+		printf("{p 0 6 2}{txt}Subtotals: {res}%g{txt} (%s), largest change " +
+			"{res}%s{txt} stated standard errors, smallest weight " +
+			"{res}%s{p_end}\n",
 			rows(x),st_global("e(rec_reports)"),
 			_igras_show(max((abs(x[.,4]) \ 0))),_igras_show(min(x[.,8])))
 	}
 	k = st_numscalar("e(rec_updates)")
 	if (k) {
-		printf("{txt}Learned from {res}%g{txt} earlier update%s: tau {res}%s" +
-			"{txt}, {res}%s{txt}; phi {res}%s{txt}; variance {res}%s{txt}|x| " +
-			"+ {res}%s{txt}x^2\n",k,(k>1 ? "s" : ""),
+		printf("{p 0 6 2}{txt}Learned from {res}%g{txt} earlier update%s: " +
+			"tau {res}%s{txt}, {res}%s{txt}; phi {res}%s{txt}; variance " +
+			"{res}%s{txt}|x| + {res}%s{txt}x^2{p_end}\n",k,(k>1 ? "s" : ""),
 			_igras_show(st_numscalar("e(rec_tau_row)")),
 			_igras_show(st_numscalar("e(rec_tau_col)")),
 			_igras_show(st_numscalar("e(rec_phi)")),
