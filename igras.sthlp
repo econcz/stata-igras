@@ -556,6 +556,211 @@ errors.{p_end}
 Leave the new options out: this is version 1.0. With a complete older table,
 {cmd:history()} alone adds standard errors to the result of pure GRAS.{p_end}
 
+{marker montecarlo}{...}
+{pstd}
+{ul:{bf:Monte Carlo comparison}}
+
+{pstd}
+How far are the estimated tables from the true ones if iGRAS 2.0, iGRAS 1.0 and
+other methods get the same information? The following simulation is a test for
+users, not a proof: its tables are simulated, and the results need not hold for
+a given real table. The design, the cases and the rule for ties were fixed
+before the final run; the number of draws was fixed during it, before any mean
+or difference was looked at.
+
+{phang2}{c -} {bf:Tables.} Every draw has five tables that follow each other in
+time: three earlier ones, the older one, in which 10% or 30% of the cells are
+missing, and the new one, which is to be estimated. They have 12 × 12 or 30 ×
+12 cells. About 15% of the cells are zero, and in half of the draws about 15%
+of the others are negative. Rows and columns grow by 5% on average, with
+differences between them that range from none to large. The cells change at
+random: in half of the draws with a variance proportional to the cell, as iGRAS
+assumes in steps 2 and 4, in the other half with heavier tails.{p_end}
+{phang2}{c -} {bf:Reported figures.} The totals of the new table and the sums
+of 25% or 60% of its blocks of 3 × 3 cells (the subtotals) are reported with
+random errors. The stated standard errors of the totals are 0.2% or 2% (small
+errors) or 1% or 10% (large errors) of the sum of the absolute values of the
+cells, those of the subtotals 5%.{p_end}
+{phang2}{c -} {bf:Cases.} (1) The errors are as stated and small; (2) they are
+as stated and large; (3) the errors of all totals are 3 times larger than
+stated; (4) one total is 50% too high; (5) the errors of the subtotals are 3
+times larger than stated; (6) 30% of the subtotals are wrong by 50%; (7) the
+totals are exact. Cases 3 to 6 are the mean of small and large errors.{p_end}
+{phang2}{c -} {bf:Measure.} WAPE, the sum of the absolute errors of all cells
+in percent of the sum of the absolute true values. Lower is better.{p_end}
+{phang2}{c -} {bf:Other methods.} GLS balancing (Stone, Champernowne and Meade
+1942; Byron 1978; van der Ploeg 1984); entropy with errors in the totals and
+three support points (Golan, Judge and Robinson 1994; Robinson, Cattaneo and
+El-Said 2001), applied to the cells instead of the column coefficients; entropy
+with a quadratic cost of the errors and a weight learned from the last update,
+which is a variant made for this comparison and not a published method;
+generalized cross-entropy (Fernandez-Vazquez 2026); KRAS (Lenzen, Gallego and
+Wood 2009); MKRAS (de la Torre Cuevas, Pereira López and López Iglesias 2024);
+MR-GRAS (Temursho, Oosterhaven and Cardenete 2021).{p_end}
+{phang2}{c -} {bf:Information.} Every method gets the same figures, as far as
+it can use them. iGRAS 1.0, generalized cross-entropy and MKRAS do not use
+subtotals, and MR-GRAS takes them as exact; these four methods need totals with
+equal sums and get them rescaled to their mean. iGRAS 1.0 is used in one call:
+it fills in the missing cells itself, from the new totals, because it has no
+option for the totals of the older table; the signs of these cells are taken
+from the last earlier table. Its use in two calls, first to complete the older
+table to its own totals and then to update it by pure GRAS, is not in the
+tables. The papers of the other methods do not say how to fill in missing
+cells, so these methods start from the older table completed by step 1 of iGRAS
+2.0. GLS balancing and entropy with a learned weight also get the {it:phi} of
+step 2. Choices that were open for another method were made by a pilot in its
+favor. iGRAS runs with its defaults, with two exceptions: GRAS may use up to
+20,000 sweeps, and the first stage of iGRAS 1.0 uses the solver CLARABEL, which
+gives the same tables as the default solver in much less time.{p_end}
+
+    {bf:Table 1. Mean WAPE in percent (lower is better)}
+
+    Method                (1)    (2)    (3)    (4)    (5)    (6)    (7)
+    {hline 68}
+    iGRAS 2.0, huber     8.63   9.96  11.18  10.97  10.00  10.50   8.45
+    iGRAS 2.0, gls       8.60<  9.95< 11.10< 10.94< 10.29  12.86   8.42<
+    iGRAS 1.0           32.58  34.80  39.97  36.60  33.69  33.69  32.48
+    GLS balancing        9.37  11.82  11.72  12.35  11.23  13.13   8.65
+    Entropy, 3 points    9.90  13.34  18.88  15.41  17.06  23.73   9.67
+    Entropy, learned     9.22  11.77  11.61  12.27  11.13  13.02   8.43<
+    Gen. cross-entropy  11.06  14.69  20.52  16.04  12.88  12.88  10.81
+    KRAS                 9.84  13.78  19.72  15.69  17.08  23.87   9.56
+    MKRAS                9.03  12.20  17.38  13.32  10.61  10.61   8.82
+    MR-GRAS              9.48  12.62  17.91  13.80  12.28  15.08   9.28
+
+    {bf:Solved draws (lowest of the cases), cells with a wrong sign, seconds}
+
+    Method                 solved, %  wrong signs      12 x 12      30 x 12
+    {hline 71}
+    iGRAS 2.0, huber             100            0        0.047        0.092
+    iGRAS 2.0, gls               100            0        0.048        0.090
+    iGRAS 1.0                    100        14.27        0.078         0.82
+    GLS balancing                100         0.16      0.00021      0.00052
+    Entropy, 3 points            100            0      0.00084       0.0022
+    Entropy, learned             100            0      0.00062       0.0016
+    Gen. cross-entropy           100         0.04      0.00061       0.0014
+    KRAS                        99.9            0       0.0026       0.0027
+    MKRAS                        100            0      0.00056      0.00059
+    MR-GRAS                     99.7            0       0.0064        0.010
+
+{p 4 4 2}
+{it:Note.} Mean WAPE over the draws that all methods solved; lower is better. =
+marks a tie (the difference from iGRAS 2.0 with {cmd:reports(huber)} is within
+2 Monte Carlo standard errors), < a method that is more accurate than iGRAS 2.0
+with {cmd:reports(huber)}. Wrong signs are counted in the tables with negative
+cells. Seconds: median on one core (Apple M5 Max); for iGRAS 2.0 they include
+the completion of the older table and the learning from the earlier ones, for
+the methods after iGRAS 1.0 they do not. Design: a new table is estimated from
+an older table with missing cells, three earlier tables, and totals and
+subtotals with errors; 10,240 draws, seed 62000000, December 26, 2026, rigras
+2.0.0 on R 4.5.3. Results on simulated tables need not hold for a given real
+table.
+
+    {bf:Table 2. Difference in WAPE from iGRAS 2.0, huber (standard error)}
+
+    Method                 (1)     (2)     (3)     (4)     (5)     (6)     (7)
+    {hline 75}
+    iGRAS 2.0, gls      -0.030  -0.019  -0.082  -0.026   0.286    2.36  -0.035
+                       (0.001) (0.001) (0.002) (0.003) (0.005)  (0.02) (0.001)
+    iGRAS 1.0            23.96   24.84   28.80   25.64   23.70   23.19   24.03
+                        (0.11)  (0.11)  (0.12)  (0.12)  (0.11)  (0.11)  (0.11)
+    GLS balancing         0.74    1.86    0.54    1.38    1.24    2.63   0.195
+                        (0.01)  (0.02)  (0.02)  (0.02)  (0.02)  (0.02) (0.010)
+    Entropy, 3 points     1.27    3.37    7.70    4.44    7.07   13.22    1.22
+                        (0.02)  (0.03)  (0.05)  (0.05)  (0.06)  (0.11)  (0.02)
+    Entropy, learned      0.59    1.81    0.43    1.31    1.14    2.52  -0.022
+                        (0.01)  (0.02)  (0.02)  (0.02)  (0.02)  (0.02) (0.009)
+    Gen. cross-entropy    2.43    4.73    9.35    5.07    2.88    2.38    2.36
+                        (0.02)  (0.03)  (0.05)  (0.04)  (0.02)  (0.02)  (0.02)
+    KRAS                  1.21    3.82    8.54    4.72    7.08   13.37    1.11
+                        (0.02)  (0.04)  (0.06)  (0.06)  (0.06)  (0.11)  (0.02)
+    MKRAS                0.394    2.23    6.21    2.35    0.61    0.11   0.365
+                       (0.005)  (0.02)  (0.04)  (0.03)  (0.01)  (0.01) (0.005)
+    MR-GRAS               0.85    2.65    6.73    2.83    2.28    4.57    0.83
+                        (0.01)  (0.02)  (0.04)  (0.03)  (0.02)  (0.03)  (0.01)
+
+{p 4 4 2}
+{it:Note.} Percentage points. A positive value means that iGRAS 2.0 with
+{cmd:reports(huber)} is more accurate. The differences are paired: they use the
+draws that both methods solved, so they can deviate slightly from the
+differences of the means in Table 1. In parentheses: the Monte Carlo standard
+error.
+
+    {bf:Table 3. Coverage of the nominal 95% intervals in percent (width)}
+
+    Method                 (1)     (2)     (3)     (4)     (5)     (6)     (7)
+    {hline 75}
+    iGRAS 2.0, huber      95.4    95.3    93.2    94.1    94.5    93.4    95.3
+                         (47.4)  (53.8)  (53.5)  (54.1)  (50.8)  (51.0)  (46.4)
+    iGRAS 2.0, gls        95.4    95.3    93.2    94.0    94.0    89.8    95.3
+                         (47.3)  (53.8)  (53.4)  (54.0)  (50.5)  (50.5)  (46.4)
+    GLS balancing         90.3    88.5    88.0    87.5    88.6    85.8    90.8
+                         (41.2)  (43.4)  (42.3)  (42.7)  (42.3)  (42.3)  (40.4)
+    Gen. cross-entropy    98.5    98.5    98.4    98.4    98.5    98.5    98.5
+                         (4329)  (4337)  (4442)  (4494)  (4333)  (4333)  (4329)
+
+{p 4 4 2}
+{it:Note.} Coverage: share of the cells that lie inside their interval, among
+the cells that are not zero and have an interval. In parentheses: the sum of
+the widths in percent of the sum of the absolute true values. The intervals of
+generalized cross-entropy follow from Chebyshev's inequality, as in its paper,
+and become wider with the range of its support points. This range was chosen in
+every draw as the one that predicts the older table best; in 21% of the draws
+it was the widest one, 25 times the value of the cell on both sides, as in the
+application of that paper. These draws make the mean width so large.
+
+{pstd}
+What the tables show:
+
+{phang2}{c -} {bf:Accuracy.} In this simulation iGRAS 2.0 with
+{cmd:reports(huber)} has the lower WAPE in 55 of the 56 comparisons with other
+methods (8 methods, 7 cases). The other method is more accurate in 1 of them,
+and there are no ties.{p_end}
+{phang2}{c -} {bf:Where another method is more accurate} (difference in
+percentage points). In case 7 entropy with a learned weight (by 0.022).{p_end}
+{phang2}{c -} {bf:Parts of the design.} The means can hide losses. If the draws
+are split by one setting at a time (growth rates, number of rows, negative
+cells, share of missing cells, kind of change, share of blocks with a subtotal:
+14 parts), another method is more accurate than iGRAS 2.0 with
+{cmd:reports(huber)} in 17 of the 784 comparisons, and 11 are ties. The largest
+difference of each method in each case: if all rows and columns grow at the
+same rate, in case 1 GLS balancing (by 0.030) and entropy with a learned weight
+(by 0.046), in case 7 GLS balancing (by 0.075), entropy with a learned weight
+(by 0.096) and generalized cross-entropy (by 0.05); if the growth rates differ
+little, in case 3 entropy with a learned weight (by 0.08); if the growth rates
+differ most, in case 6 MKRAS (by 0.57). If cases 3 to 6 are split into small
+and large errors of the totals, another method is more accurate in 2 of the 64
+comparisons: with small errors, in case 5 MKRAS (by 0.069), in case 6 MKRAS (by
+0.39). MKRAS does not use the subtotals, which are worse than stated in cases 5
+and 6.{p_end}
+{phang2}{c -} {bf:Choices for other methods.} For GLS balancing and for entropy
+with a learned weight the pilot chose between two estimates of {it:phi} by the
+mean WAPE over the seven cases. In the final run the chosen estimate has the
+lower mean, too, but the other one is more accurate in cases 1, 2 and 4 (by up
+to 1.3 and 1.4). With the other estimate both methods are less accurate than
+iGRAS 2.0 with {cmd:reports(huber)} in all seven cases.{p_end}
+{phang2}{c -} {bf:The two settings of iGRAS 2.0.} With {cmd:reports(gls)} the
+WAPE is lower in case 1 (by 0.030), case 2 (by 0.019), case 3 (by 0.082), case
+4 (by 0.026) and case 7 (by 0.035). With {cmd:reports(huber)} the WAPE is lower
+in case 5 (by 0.286) and case 6 (by 2.36).{p_end}
+{phang2}{c -} {bf:iGRAS 1.0.} Its WAPE is high because of the missing cells: in
+one call they are filled in from the new totals, and the first stage also
+changes the known cells (by 10% of their sum). A check made after the run, with
+its first 640 draws in case 1, gives a mean WAPE of 32.8 in one call, 14.3 in
+two calls (the older table is completed to its own totals and then updated by
+pure GRAS) and 8.9 if no cell is missing; the standard errors are at most 0.45.
+In one call 16.5 cells per table get a wrong sign, in the other two uses
+none.{p_end}
+{phang2}{c -} {bf:Intervals.} The nominal 95% intervals of iGRAS 2.0 contain
+95.3 to 95.4% of the true cells with {cmd:reports(huber)} and 95.3 to 95.4%
+with {cmd:reports(gls)} if the errors are as stated or the totals exact (cases
+1, 2 and 7), and 93.2 to 94.5% and 89.8 to 94.0% if some errors are larger than
+stated (cases 3 to 6).{p_end}
+
+{pstd}
+The simulation was run in R. The packages for Python, Julia, MATLAB/Octave and
+Stata reproduce the results of iGRAS 2.0 for three of the draws up to rounding.
+
 {pstd}
 {ul:{bf:Relation to other methods}}
 
@@ -1300,7 +1505,8 @@ Golan, A., Judge, G., & Robinson, S. (1994). Recovering information from
 {p 8 8 2}
 Goodman, L. A. (1979). Simple models for the analysis of association in
     cross-classifications having ordered categories. Journal of the American
-    Statistical Association, 74(367), 537-552.
+    Statistical Association, 74(367), 537-552. Available from
+    {browse "https://doi.org/10.1080/01621459.1979.10481650"}.
 
 {p 8 8 2}
 Huang, W., Kobayashi, S., & Tanji, H. (2008). Updating an input-output matrix
@@ -1337,7 +1543,8 @@ Mínguez, R., Oosterhaven, J., & Escobedo, F. (2009). Cell-corrected RAS method
 
 {p 8 8 2}
 Mosteller, F. (1968). Association and estimation in contingency tables. Journal
-    of the American Statistical Association, 63(321), 1-28.
+    of the American Statistical Association, 63(321), 1-28. Available from
+    {browse "https://doi.org/10.1080/01621459.1968.11009219"}.
 
 {p 8 8 2}
 Robinson, S., Cattaneo, A., & El-Said, M. (2001). Updating and estimating a
