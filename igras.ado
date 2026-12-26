@@ -775,7 +775,9 @@ real scalar _igras_growth(real colvector u, real colvector v)
 }
 
 // Errors of a GRAS update g of a table that is known (x): errors and sizes
-// relative to the mean size, and leverages.
+// relative to the mean size, and leverages. A cell that fills its row and
+// its column almost alone follows from their totals (leverage 1 but for
+// rounding): it says nothing about the errors.
 real matrix _igras_errors(real matrix g, real matrix x, real matrix skip)
 {
 	real colvector w, h, u
@@ -787,7 +789,7 @@ real matrix _igras_errors(real matrix g, real matrix x, real matrix skip)
 	u = colshape(g-x,1)
 	u = u:*(abs(u):>1e-12*w)
 	return(select((u/m,w/m,h),
-		(w:>0) :& (colshape(skip,1):==0) :& (h:<1-1e-12)))
+		(w:>0) :& (colshape(skip,1):==0) :& (h:<1-1e-8)))
 }
 
 // Variance law of these errors: a share c grows with the square of the
