@@ -636,6 +636,12 @@ void igras_cert_near(real matrix a, real matrix b, real scalar tol,
 		exit(9)
 	}
 }
+// Standard errors of the cells, rows and columns of the last result.
+real colvector igras_cert_errors()
+{
+	return(colshape(st_matrix("e(se)"),1) \ st_matrix("e(rec_rows)")[.,5] \
+	       st_matrix("e(rec_cols)")[.,5])
+}
 // Results of the last call against those of a saved case.
 void igras_cert_compare(string matrix saved, string scalar name)
 {
@@ -733,6 +739,39 @@ mata: igras_cert_near(st_matrix("e(X)")/1000,X[(3,1,4,2),(5,2,1,4,3)], ///
 	1e-9,"order and units, table")
 mata: igras_cert_near(st_matrix("e(se)")/1000,V[(3,1,4,2),(5,2,1,4,3)], ///
 	1e-9,"order and units, standard errors")
+
+* More information never increases a standard error under gls if both variance
+* laws agree. All cells of the earlier tables have the same size, so b = 0,
+* and only the second of the two updates has an error, so a = phi.
+matrix c_h1 = 100*(1,1,-1,1 \ 1,1,1,1 \ 1,-1,1,1)
+matrix c_h2 = c_h1
+matrix c_ival = c_h1+10*(0,0,1,-1 \ -1,1,-1,1 \ 1,-1,0,0)
+quietly drop _all
+quietly svmat double c_ival, names(v)
+matrix c_brow = (200,400,200)
+matrix c_bcol = (300,100,100,300)
+matrix c_serow = (5,8,6)
+matrix c_secol = (6,4,5,7)
+local opts ival(v*) brow(c_brow) bcol(c_bcol) serow(c_serow) ///
+	secol(c_secol) history(c_h1 c_h2) reports(gls)
+quietly igras full, `opts'
+assert reldif(e(rec_a),e(rec_phi))<1e-12 & e(rec_b)==0
+mata: x = colshape(st_matrix("e(X)"),1)
+mata: first = igras_cert_errors()
+forvalues k=1/20 {
+	mata: L = mod(J(3,1,7919*`k')+20011*(1 \ 2 \ 3),4095):+1
+	mata: L = mod(floor(J(1,12,L):/(2:^(0..11))),2)
+	mata: before = first
+	forvalues m=1/3 {
+		mata: st_matrix("c_sub",L[1::`m',.])
+		mata: st_matrix("c_bsub",L[1::`m',.]*x)
+		mata: st_matrix("c_sesub",(10 \ 5 \ 20)[1::`m'])
+		quietly igras full, `opts' bsub(c_bsub) sesub(c_sesub) sub(c_sub)
+		mata: V = igras_cert_errors()
+		mata: assert(all(V:<=before:+1e-9))
+		mata: before = V
+	}
+}
 
 * Final weights of the subtotals: min(1, 1.345/|change|).
 mata: igras_cert_case(saved,"gross_error_huber")
