@@ -561,12 +561,12 @@ Leave the new options out: this is version 1.0. With a complete older table,
 {ul:{bf:Monte Carlo comparison}}
 
 {pstd}
-How far are the estimated tables from the true ones if iGRAS 2.0, iGRAS 1.0 and
-other methods get the same information? The following simulation is a test for
-users, not a proof: its tables are simulated, and the results need not hold for
-a given real table. The design, the cases and the rule for ties were fixed
-before the final run; the number of draws was fixed during it, before any mean
-or difference was looked at.
+How far are the estimated tables from the true ones if iGRAS 2.0, iGRAS 1.0
+(CLSP-PI + pure GRAS) and other methods get the same information? The following
+simulation is a test for users, not a proof: its tables are simulated, and the
+results need not hold for a given real table. The design, the cases and the
+rule for ties were fixed before the final run; the number of draws was fixed
+during it, before any mean or difference was looked at.
 
 {phang2}{c -} {bf:Tables.} Every draw has five tables that follow each other in
 time: three earlier ones, the older one, in which 10% or 30% of the cells are
@@ -588,6 +588,13 @@ times larger than stated; (6) 30% of the subtotals are wrong by 50%; (7) the
 totals are exact. Cases 3 to 6 are the mean of small and large errors.{p_end}
 {phang2}{c -} {bf:Measure.} WAPE, the sum of the absolute errors of all cells
 in percent of the sum of the absolute true values. Lower is better.{p_end}
+{phang2}{c -} {bf:iGRAS 1.0 (CLSP-PI + pure GRAS).} Convex least squares
+programming with prior information (CLSP-PI) fills in the missing cells, and
+pure GRAS balances the completed table. It is used in one call: the missing
+cells are filled in from the new totals, because version 1.0 has no option for
+the totals of the older table; their signs are taken from the last earlier
+table. Its use in two calls, first to complete the older table to its own
+totals and then to update it by pure GRAS, is not in the tables.{p_end}
 {phang2}{c -} {bf:Other methods.} GLS balancing (Stone, Champernowne and Meade
 1942; Byron 1978; van der Ploeg 1984); entropy with errors in the totals and
 three support points (Golan, Judge and Robinson 1994; Robinson, Cattaneo and
@@ -600,18 +607,14 @@ MR-GRAS (Temursho, Oosterhaven and Cardenete 2021).{p_end}
 {phang2}{c -} {bf:Information.} Every method gets the same figures, as far as
 it can use them. iGRAS 1.0, generalized cross-entropy and MKRAS do not use
 subtotals, and MR-GRAS takes them as exact; these four methods need totals with
-equal sums and get them rescaled to their mean. iGRAS 1.0 is used in one call:
-it fills in the missing cells itself, from the new totals, because it has no
-option for the totals of the older table; the signs of these cells are taken
-from the last earlier table. Its use in two calls, first to complete the older
-table to its own totals and then to update it by pure GRAS, is not in the
-tables. The papers of the other methods do not say how to fill in missing
-cells, so these methods start from the older table completed by step 1 of iGRAS
-2.0. GLS balancing and entropy with a learned weight also get the {it:phi} of
-step 2. Choices that were open for another method were made by a pilot in its
-favor. iGRAS runs with its defaults, with two exceptions: GRAS may use up to
-20,000 sweeps, and the first stage of iGRAS 1.0 uses the solver CLARABEL, which
-gives the same tables as the default solver in much less time.{p_end}
+equal sums and get them rescaled to their mean. The papers of the other methods
+do not say how to fill in missing cells, so these methods start from the older
+table completed by step 1 of iGRAS 2.0. GLS balancing and entropy with a
+learned weight also get the {it:phi} of step 2. Choices that were open for
+another method were made by a pilot in its favor. iGRAS runs with its defaults,
+with two exceptions: GRAS may use up to 20,000 sweeps, and the first stage of
+iGRAS 1.0 uses the solver CLARABEL, which gives the same tables as the default
+solver in much less time.{p_end}
 
     {bf:Table 1. Mean WAPE in percent (lower is better)}
 
@@ -619,7 +622,8 @@ gives the same tables as the default solver in much less time.{p_end}
     {hline 68}
     iGRAS 2.0, huber     8.63   9.96  11.18  10.97  10.00  10.50   8.45
     iGRAS 2.0, gls       8.60<  9.95< 11.10< 10.94< 10.29  12.86   8.42<
-    iGRAS 1.0           32.58  34.80  39.97  36.60  33.69  33.69  32.48
+    iGRAS 1.0 (CLSP-PI
+      + pure GRAS)      32.58  34.80  39.97  36.60  33.69  33.69  32.48
     GLS balancing        9.37  11.82  11.72  12.35  11.23  13.13   8.65
     Entropy, 3 points    9.90  13.34  18.88  15.41  17.06  23.73   9.67
     Entropy, learned     9.22  11.77  11.61  12.27  11.13  13.02   8.43<
@@ -634,7 +638,8 @@ gives the same tables as the default solver in much less time.{p_end}
     {hline 71}
     iGRAS 2.0, huber             100            0        0.047        0.092
     iGRAS 2.0, gls               100            0        0.048        0.090
-    iGRAS 1.0                    100        14.27        0.078         0.82
+    iGRAS 1.0 (CLSP-PI
+      + pure GRAS)               100        14.27        0.078         0.82
     GLS balancing                100         0.16      0.00021      0.00052
     Entropy, 3 points            100            0      0.00084       0.0022
     Entropy, learned             100            0      0.00062       0.0016
@@ -662,8 +667,8 @@ table.
     {hline 75}
     iGRAS 2.0, gls      -0.030  -0.019  -0.082  -0.026   0.286    2.36  -0.035
                        (0.001) (0.001) (0.002) (0.003) (0.005)  (0.02) (0.001)
-    iGRAS 1.0            23.96   24.84   28.80   25.64   23.70   23.19   24.03
-                        (0.11)  (0.11)  (0.12)  (0.12)  (0.11)  (0.11)  (0.11)
+    iGRAS 1.0 (CLSP-PI   23.96   24.84   28.80   25.64   23.70   23.19   24.03
+      + pure GRAS)      (0.11)  (0.11)  (0.12)  (0.12)  (0.11)  (0.11)  (0.11)
     GLS balancing         0.74    1.86    0.54    1.38    1.24    2.63   0.195
                         (0.01)  (0.02)  (0.02)  (0.02)  (0.02)  (0.02) (0.010)
     Entropy, 3 points     1.27    3.37    7.70    4.44    7.07   13.22    1.22
@@ -743,14 +748,14 @@ iGRAS 2.0 with {cmd:reports(huber)} in all seven cases.{p_end}
 WAPE is lower in case 1 (by 0.030), case 2 (by 0.019), case 3 (by 0.082), case
 4 (by 0.026) and case 7 (by 0.035). With {cmd:reports(huber)} the WAPE is lower
 in case 5 (by 0.286) and case 6 (by 2.36).{p_end}
-{phang2}{c -} {bf:iGRAS 1.0.} Its WAPE is high because of the missing cells: in
-one call they are filled in from the new totals, and the first stage also
-changes the known cells (by 10% of their sum). A check made after the run, with
-its first 640 draws in case 1, gives a mean WAPE of 32.8 in one call, 14.3 in
-two calls (the older table is completed to its own totals and then updated by
-pure GRAS) and 8.9 if no cell is missing; the standard errors are at most 0.45.
-In one call 16.5 cells per table get a wrong sign, in the other two uses
-none.{p_end}
+{phang2}{c -} {bf:iGRAS 1.0 (CLSP-PI + pure GRAS).} Its WAPE is high because of
+the missing cells: in one call they are filled in from the new totals, and the
+first stage also changes the known cells (by 10% of their sum). A check made
+after the run, with its first 640 draws in case 1, gives a mean WAPE of 32.8 in
+one call, 14.3 in two calls (the older table is completed to its own totals and
+then updated by pure GRAS) and 8.9 if no cell is missing; the standard errors
+are at most 0.45. In one call 16.5 cells per table get a wrong sign, in the
+other two uses none.{p_end}
 {phang2}{c -} {bf:Intervals.} The nominal 95% intervals of iGRAS 2.0 contain
 95.3 to 95.4% of the true cells with {cmd:reports(huber)} and 95.3 to 95.4%
 with {cmd:reports(gls)} if the errors are as stated or the totals exact (cases
