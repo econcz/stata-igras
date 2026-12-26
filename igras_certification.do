@@ -1005,10 +1005,38 @@ igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
 
 * Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
-* igras_cases2.csv is shared by all ports, too: 26 calls in the same form.
+* igras_cases2.csv is shared by all ports, too: 61 calls in the same form.
 findfile igras_cases2.csv
 local cases `"`r(fn)'"'
 mata:
+// Lines of a saved case. Without ival() all cells are unknown; a single
+// standard error holds for all rows or columns.
+string matrix igras_cert_whole(string matrix saved, string scalar name)
+{
+	string matrix y, z
+	string rowvector names
+	real rowvector n
+	real scalar i, j
+	z = select(saved,saved[.,1]:==name)
+	n = (rows(igras_cert_table(select(z,z[.,2]:=="b_row"))),
+	     rows(igras_cert_table(select(z,z[.,2]:=="b_col"))))
+	if (!anyof(z[.,2],"ival")) {
+		for (i=1; i<=n[1]; i++) {
+			for (j=1; j<=n[2]; j++) {
+				z = z \ (name,"ival","",strofreal(i),strofreal(j),"")
+			}
+		}
+	}
+	names = ("se_row","se_col")
+	for (j=1; j<=2; j++) {
+		y = select(z,z[.,2]:==names[j])
+		if (rows(y)!=1) continue
+		for (i=2; i<=n[j]; i++) {
+			z = z \ (name,names[j],"",strofreal(i),"1",y[1,6])
+		}
+	}
+	return(z)
+}
 // Results of the last call against those of a saved case. In the table and in
 // its seed the same cells are zero, and very small cells are not lost.
 void igras_cert_second(string matrix saved, string scalar name)
@@ -1048,9 +1076,10 @@ void igras_cert_second(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==26
+assert `: word count `names''==61
 foreach name of local names {
-	mata: igras_cert_case(saved,"`name'")
+	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
+	if "`name'"=="all_missing" local opts : subinstr local opts "ival(v*) " ""
 	quietly igras full, `opts'
 	mata: igras_cert_second(saved,"`name'")
 	assert ("`e(rec_route)'"=="")==(substr("`name'",1,8)=="version1")
@@ -1138,6 +1167,59 @@ foreach bad in "brow(R2) bcol(C) serow(1)" "brow(R) bcol(C2) serow(1)" ///
 	capture igras full, `bad' `tables'
 	assert _rc==198
 }
+* The messages name the row or the column.
+capture program drop igras_cert_says
+program igras_cert_says
+	* return code, text of the message, options of igras
+	gettoken code 0 : 0
+	gettoken text 0 : 0
+	tempfile log
+	local width = c(linesize)
+	set linesize 255
+	quietly log using "`log'", text replace name(says)
+	capture noisily igras full, `0'
+	local rc = _rc
+	quietly log close says
+	set linesize `width'
+	assert `rc'==`code'
+	assert strpos(fileread("`log'"),"`text'")>0
+end
+foreach v of varlist v1-v4 {
+	quietly generate double r`v' = cond(_n==3,0,`v')
+	quietly generate double c`v' = cond("`v'"=="v2",0,`v')
+	quietly generate double z`v' = cond(_n==2 & "`v'"=="v4",0,`v')
+}
+foreach m in r c z {
+	quietly mkmat `m'v*, matrix(H`m')
+}
+matrix SR = (1,1,0,1)
+matrix SC = (1,0,1,1)
+matrix RM = R
+matrix RM[3,1] = -1
+matrix RM[4,1] = R[4,1]+R[3,1]+1
+matrix CM = C
+matrix CM[1,2] = -1
+matrix CM[1,3] = C[1,3]+C[1,2]+1
+igras_cert_says 459 "row 3 has no free cell but a nonzero exact total" ///
+	brow(R) bcol(C) ival(rv*) history(Hr) serow(SR) secol(1)
+igras_cert_says 459 "column 2 has no free cell but a nonzero exact total" ///
+	brow(R) bcol(C) ival(cv*) history(Hc) serow(1) secol(SC)
+igras_cert_says 459 "row 3 cannot reach the total" ///
+	brow(RM) bcol(C) ival(v1-v4) history(H) serow(SR) secol(1)
+igras_cert_says 459 "column 2 cannot reach the total" ///
+	brow(R) bcol(CM) ival(v1-v4) history(H) serow(0) secol(SC)
+local open . . . . . . . . . . . . . . . .
+local low . . . . . . . 1 . . . . . . . .
+local high . . . . . . . -1 . . . . . . . .
+igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C) ///
+	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`low') upperbound(`open')
+igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C) ///
+	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`open') upperbound(`high')
+matrix V = (30)
+matrix W = (1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+igras_cert_says 198 "need at least one earlier table" brow(R) bcol(C) ///
+	ival(v1-v4) serow(1) secol(1) bsub(V) sesub(1) sub(W)
+drop rv* cv* zv*
 * ival(*) means the variables of the user, not the temporary ones as well.
 foreach all in * _all {
 	quietly igras full, brow(R) bcol(C) ival(`all') history(H) serow(1) secol(1)
