@@ -118,7 +118,7 @@ program define _igras_estimate, eclass
 			"error or rescale"
 		exit 198
 	}
-	// Without a new option the code of version 1.0 runs unchanged.
+	// Without a new option the code of version 1.0 runs.
 	local extended = "`conflict'"=="rescale" |                         ///
 		`"`arow'`acol'`serow'`secol'`bsub'`sesub'`sub'`history'"'!=""
 	// Keep the decimal literal intact: syntax's real option shortens it.
@@ -228,6 +228,8 @@ program define _igras_estimate, eclass
 			di as err "iGRAS requires a complete fit without replaced cells"
 			exit 459
 		}
+		// Rounding noise of the fit in cells that are zero there.
+		mata: st_replacematrix("`seed'",_igras_fit(st_matrix("`seed'")))
 		quietly generate byte `es' = e(sample)
 	}
 	if !`extended' {
@@ -407,6 +409,17 @@ real matrix _igras_larger(real matrix a, real matrix b)
 real matrix _igras_smaller(real matrix a, real matrix b)
 {
 	return(a:*(a:<=b) + b:*(a:>b))
+}
+
+// A fit of TMPinvi without rounding noise: cells up to 1e-12 of the largest
+// one are zero.
+real matrix _igras_fit(real matrix fit)
+{
+	real colvector x, k
+	x = colshape(fit,1)
+	k = selectindex(abs(x):<=1e-12*max(abs(x)))
+	if (length(k)) x[k] = J(length(k),1,0)
+	return(colshape(x,cols(fit)))
 }
 
 // ---- Row and column sums of a table and what is needed of their matrix B
@@ -1519,11 +1532,7 @@ struct _igras_old scalar _igras_older(real colvector b, real scalar nr,
 			_igras_stop(459,"iGRAS requires a complete fit without " +
 				"replaced cells")
 		}
-		// Rounding noise of the fit in cells that are zero there.
-		x = colshape(st_matrix("e(X)"),1)
-		k = selectindex(abs(x):<=1e-12*max(abs(x)))
-		if (length(k)) x[k] = J(length(k),1,0)
-		old.Z = colshape(x,nc)
+		old.Z = _igras_fit(st_matrix("e(X)"))
 		old.notes = old.notes,"the missing cells were filled in by TMPinvi " +
 			"from the " + (given ? "older" : "new") + " totals " +
 			(rescaled ? "(rescaled to their mean) " : "") +

@@ -522,7 +522,7 @@ capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)
 assert _rc==416
 
 * Version 2.0: older totals, uncertain totals, subtotals and standard errors.
-* igras_cases.csv is shared by all ports: inputs and results of 27 calls, one
+* igras_cases.csv is shared by all ports: inputs and results of 28 calls, one
 * value per line (k: earlier table, i: row, j: column).
 findfile igras_cases.csv
 local cases `"`r(fn)'"'
@@ -673,7 +673,7 @@ void igras_cert_compare(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==27
+assert `: word count `names''==28
 foreach name of local names {
 	mata: igras_cert_case(saved,"`name'")
 	quietly igras full, `opts'
@@ -690,6 +690,14 @@ local before : e(matrices)
 quietly igras full, `opts' reports(gls) level(50)
 local stored : e(matrices)
 assert mreldif(e(X),K)==0 & "`stored'"=="`before'"
+
+* Rounding noise of the first stage is zero. Before, its sign decided whether
+* this call was solved.
+mata: igras_cert_case(saved,"version1_rounding_noise")
+quietly igras full, `opts'
+mata: zero = st_data(.,("v1","v2","v3")):==0
+mata: igras_cert_near(st_matrix("e(X_seed)"):==0,zero,0,"zeros of the seed")
+mata: igras_cert_near(st_matrix("e(X)"):==0,zero,0,"zeros of the table")
 
 * Signs and zeros are kept; exact totals and subtotals hold.
 foreach name in negative_cells empty_lines zero_diagonal cell_limit {

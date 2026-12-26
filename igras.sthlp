@@ -179,7 +179,7 @@ tables of earlier years show how much such tables change. iGRAS reconciles this
 information, updates the table and, if earlier tables are given, returns a
 standard error and an interval for every cell, total and subtotal (see
 {ul:{bf:Uncertain totals, subtotals and}} {ul:{bf:standard errors}}). Calls
-written for version 1.0 return the same results as before.
+written for version 1.0 return the same tables as before, up to rounding.
 
 {pstd}
 {bf:In plain terms.} You have a table whose row and column totals are
@@ -230,7 +230,9 @@ follow refine the factors until all totals hold.
 {pstd}
 {bf:The two stages.} Stage 1 calls {helpb tmpinvi} exactly once per sample,
 with the totals, the prior {cmd:ival()} and all solver options passed
-through unchanged. Its fitted table becomes {cmd:e(X_seed)}; the stage 1
+through unchanged. Its fitted table becomes {cmd:e(X_seed)}, with values of
+at most 1e-12 times the largest cell set to zero: they are rounding noise,
+and their sign could otherwise decide whether a call is solved. The stage 1
 results of {helpb tmpinvi} remain in {cmd:e()}. Stage 2 applies
 {helpb igras_balance} once to the whole fitted table, observed and imputed
 cells alike. The {cmd:preestimation()} hook precedes the evaluation of the
@@ -373,7 +375,7 @@ This section describes the additions of version 2.0. They start only if one of
 the options {cmd:arow()}, {cmd:acol()}, {cmd:serow()}, {cmd:secol()},
 {cmd:bsub()}, {cmd:sesub()}, {cmd:sub()} or {cmd:history()} is given, or with
 {cmd:conflict(rescale)}. All other calls run the code of version 1.0 and return
-the same results.
+the same tables up to rounding.
 
 {pstd}
 {ul:{bf:What is new in plain terms}}
@@ -1164,7 +1166,7 @@ change.{p_end}
 
 {pstd}
 Version 2.0.0 adds uncertain data and standard errors. Calls written for
-version 1.0 run the same code as before and return the same results.
+version 1.0 return the same tables as before, up to rounding.
 
 {p 8 10 2}
 - {bf:Standard errors of the totals} ({cmd:serow()}, {cmd:secol()}). The totals
@@ -1189,6 +1191,11 @@ mean.{p_end}
 {p 8 10 2}
 - {bf:Bounds} are imposed, not only checked, if one of the new options is
 used.{p_end}
+{p 8 10 2}
+- {bf:Rounding noise of the first stage.} Values of at most 1e-12 times the
+largest cell of the first-stage table are now set to zero, also in calls
+written for version 1.0. Before, their sign could decide whether a call was
+solved or stopped with an error.{p_end}
 {p 8 10 2}
 - {bf:Documentation.} A chapter on the new method with formulas and advice,
 Example 9, new messages and limitations, and a longer bibliography.{p_end}
