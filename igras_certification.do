@@ -522,7 +522,7 @@ capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)
 assert _rc==416
 
 * Version 2.0: older totals, uncertain totals, subtotals and standard errors.
-* igras_cases.csv is shared by all ports: inputs and results of 25 calls, one
+* igras_cases.csv is shared by all ports: inputs and results of 27 calls, one
 * value per line (k: earlier table, i: row, j: column).
 findfile igras_cases.csv
 local cases `"`r(fn)'"'
@@ -673,7 +673,7 @@ void igras_cert_compare(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==25
+assert `: word count `names''==27
 foreach name of local names {
 	mata: igras_cert_case(saved,"`name'")
 	quietly igras full, `opts'

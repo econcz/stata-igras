@@ -854,9 +854,9 @@ struct _igras_total scalar _igras_totals(real colvector z,
 	t.factor = (sums[1]-sums[2])^2/sum(t.S)
 	if (t.factor>3.84) {
 		t.S = t.factor*t.S
-		notes = notes,sprintf("the grand totals differ by %s of its " +
-			"standard errors: all stated standard errors of the totals " +
-			"were multiplied by %s",_igras_show(sqrt(t.factor)),
+		notes = notes,sprintf("the grand totals differ by %s standard " +
+			"errors of their difference: all stated standard errors of " +
+			"the totals were multiplied by %s",_igras_show(sqrt(t.factor)),
 			_igras_show(sqrt(t.factor)))
 	}
 	else t.factor = 1
@@ -1138,60 +1138,107 @@ real colvector _igras_missed(real colvector x, real matrix L,
 		(abs(b-L*x):>1e-6*_igras_larger(abs(b),L*abs(y))))
 }
 
+// Table for subtotals with the variances s1 and their gain K. Subtotals that
+// are far pull it up (far 1) or down (-1) with the constant force 1.345/s
+// instead. cell, group: variances of the cells and subtotals. Exact
+// information determines those without variance: they cannot move and cannot
+// move the table.
+real colvector _igras_pulled(real colvector y,
+	struct _igras_source rowvector parts, real matrix L, real colvector b,
+	real colvector s, real colvector lo, real colvector hi,
+	real colvector cell, real colvector group, real colvector s1,
+	real colvector far, real matrix K)
+{
+	real matrix VL, G, V
+	real colvector tol, near, pull, x
+	tol = 1e-10*_igras_larger(abs(y),1e-4*max(abs(y)))
+	near = selectindex((group:>0) :& (far:==0))
+	pull = selectindex((group:>0) :& (far:!=0))
+	G = parts[1].G + parts[2].G
+	VL = parts[1].V + parts[2].V
+	if (rows(b)) VL = VL:*(cell:>0)
+	K = J(rows(y),rows(b),0)
+	if (length(near)) {
+		// Not _igras_pinv(): this product keeps its digits if some subtotals
+		// almost determine each other.
+		V = _igras_root(G[near,near]+diag(s1[near]),1e-12)
+		K[.,near] = VL[.,near]*V*V'
+	}
+	x = y
+	if (length(pull)) x = x + VL[.,pull]*(1.345*far[pull]:/s[pull])
+	if (rows(b)) x = x + K*(b-L*x)
+	if (any(_igras_missed(x,L,b,s,y))) {
+		_igras_stop(459,sprintf("exact subtotal %g contradicts the totals " +
+			"or the other exact subtotals",
+			selectindex(_igras_missed(x,L,b,s,y))[1]))
+	}
+	if (any((x:<lo-tol) :| (x:>hi+tol))) {
+		x = _igras_limited(x,lo,hi,tol,parts,cell,K,VL)
+		if (any(_igras_missed(x,L,b,s,y))) {
+			_igras_stop(459,"no table meets the exact totals, exact " +
+				"subtotals and bounds")
+		}
+	}
+	return(_igras_smaller(_igras_larger(x,lo),hi))
+}
+
 // Move the balanced table y to the subtotals b (standard errors s, cells L)
 // and into its limits. parts: sources of error (update, totals). K: gain,
-// s1: variances of the subtotals in the last round. exact: cells, totals
-// and subtotals that exact information determines, one below the other.
+// s1: variances of the subtotals. exact: cells, totals and subtotals that
+// exact information determines, one below the other.
 real colvector _igras_subtotals(real colvector y,
 	struct _igras_source rowvector parts, real matrix L, real colvector b,
 	real colvector s, real colvector lo, real colvector hi,
 	string scalar reports, real matrix K, real colvector s1,
 	real scalar rounds, real colvector exact)
 {
-	real matrix VL, G, V
-	real colvector tol, gap, cell, use, x, s2
-	tol = 1e-10*_igras_larger(abs(y),1e-4*max(abs(y)))
-	gap = b - L*y
+	real colvector cell, group, x, r, none, far, edge, enter, wrong, back
+	real scalar fewest, tries
 	_igras_sources(parts,L)
 	cell = parts[1].cell + parts[2].cell
-	use = parts[1].group + parts[2].group
-	exact = (cell \ (parts[1].line+parts[2].line) \ use):==0
-	use = selectindex(use:>0)
-	// Exact information determines the cells and subtotals without variance:
-	// they cannot move and cannot move the table.
-	G = parts[1].G + parts[2].G
-	VL = parts[1].V + parts[2].V
-	if (rows(b)) VL = VL:*(cell:>0)
+	group = parts[1].group + parts[2].group
+	exact = (cell \ (parts[1].line+parts[2].line) \ group):==0
+	none = J(rows(b),1,0)
 	s1 = s:*s
-	for (rounds=1; rounds<=300; rounds++) {
-		K = J(rows(y),rows(b),0)
-		if (length(use)) {
-			// Not _igras_pinv(): this product keeps its digits if some
-			// subtotals almost determine each other.
-			V = _igras_root(G[use,use]+diag(s1[use]),1e-12)
-			K[.,use] = VL[.,use]*V*V'
-		}
-		x = rows(b) ? y + K*gap : y
-		if (any(_igras_missed(x,L,b,s,y))) {
-			_igras_stop(459,sprintf("exact subtotal %g contradicts the " +
-				"totals or the other exact subtotals",
-				selectindex(_igras_missed(x,L,b,s,y))[1]))
-		}
-		if (any((x:<lo-tol) :| (x:>hi+tol))) {
-			x = _igras_limited(x,lo,hi,tol,parts,cell,K,VL)
-			if (any(_igras_missed(x,L,b,s,y))) {
-				_igras_stop(459,"no table meets the exact totals, exact " +
-					"subtotals and bounds")
-			}
-		}
-		x = _igras_smaller(_igras_larger(x,lo),hi)
-		if (reports=="gls" | !any(s)) break
-		s2 = _igras_larger(s:*s,s:*abs(b-L*x)/1.345)
-		if (max(select(abs(s2-s1):/(s:*s),s:>0))<=1e-6) break
-		if (rounds==300) {
+	x = _igras_pulled(y,parts,L,b,s,lo,hi,cell,group,s1,none,K)
+	rounds = 1
+	if (reports=="gls" | !any(s)) return(x)
+	// A subtotal further than 1.345 standard errors from the table is far.
+	// The right ones are found by exchange: all wrong ones at once as long as
+	// their number falls (with three more tries), otherwise only the last
+	// one, which always ends. At the edge a subtotal counts as far first.
+	edge = 1.345*s
+	enter = edge*(1-1e-9)
+	far = none
+	fewest = .
+	tries = 0
+	while (1) {
+		r = b - L*x
+		wrong = selectindex(((far:==0) :& (s:>0) :& (abs(r):>enter)) :|
+			((far:!=0) :& (far:*r:<edge*(1-1e-9))))
+		if (!length(wrong)) break
+		if (rounds==1000) {
 			_igras_stop(430,"the weights of the subtotals did not settle")
 		}
-		s1 = rounds>60 ? sqrt(s1:*s2) : s2
+		if (length(wrong)<fewest) {
+			fewest = length(wrong)
+			tries = 3
+		}
+		else if (tries>0) tries = tries - 1
+		else wrong = wrong[length(wrong)]
+		back = select(wrong,far[wrong]:!=0)
+		far[wrong] = sign(r[wrong])
+		if (length(back)) {
+			far[back] = J(length(back),1,0)
+			enter[back] = edge[back]*(1+1e-9)
+		}
+		x = _igras_pulled(y,parts,L,b,s,lo,hi,cell,group,s1,far,K)
+		rounds++
+	}
+	if (any(far)) {
+		// Their variances give the same table and the standard errors.
+		s1 = _igras_larger(s1,s:*abs(r)/1.345)
+		x = _igras_pulled(y,parts,L,b,s,lo,hi,cell,group,s1,none,K)
 	}
 	return(x)
 }
