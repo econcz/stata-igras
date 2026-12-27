@@ -1,6 +1,7 @@
-* CERTIFICATION FILE for igras 2.0.2
+* CERTIFICATION FILE for igras 2.1.0
 * (run in an empty session and a scratch directory with igras, its files
-* igras_cases.csv and igras_cases2.csv, and stock tmpinvi on the adopath)
+* igras_cases.csv, igras_cases2.csv and igras_cases3.csv, and stock tmpinvi on
+* the adopath)
 version 16.0
 clear
 set more off
@@ -578,7 +579,12 @@ void igras_cert_case(string matrix saved, string scalar name,
 		n = names[j]
 		y = select(z,z[.,2]:==n)
 		if (n=="ival" | substr(n,1,4)=="out_") continue
-		if (n=="gls") o = o+" reports(gls)"
+		if (substr(n,1,5)=="note_") continue
+		if (n=="gls" | n=="bounded") o = o+" reports("+n+")"
+		else if (n=="doubt") {
+			o = o+" doubt("+
+				invtokens(strofreal(strtoreal(y[.,6]'),"%21.0g"))+")"
+		}
 		else if (n=="rescale") o = o+" conflict(rescale)"
 		else if (n=="no_impute") o = o+" noimpute"
 		else if (n=="exact_diagonal") o = o+" exactdiagonal"
@@ -617,18 +623,19 @@ void igras_cert_case(string matrix saved, string scalar name,
 	st_local("opts",o)
 }
 // The same cells must be missing; the largest difference is relative to the
-// largest value.
+// largest value, or to least if this is larger.
 void igras_cert_near(real matrix a, real matrix b, real scalar tol,
-                     string scalar text)
+                     string scalar text, | real scalar least)
 {
 	real colvector x, y
 	real scalar gap
+	if (args()<5) least = 1e-3
 	x = colshape(a,1)
 	y = colshape(b,1)
 	gap = .
 	if (rows(x)==rows(y)) {
 		if (all((x:<.):==(y:<.))) {
-			gap = any(y:<.) ? max(abs(x-y))/max((max(abs(y)),1e-3)) : 0
+			gap = any(y:<.) ? max(abs(x-y))/max((max(abs(y)),least)) : 0
 		}
 	}
 	if (gap>tol) {
@@ -656,7 +663,7 @@ void igras_cert_compare(string matrix saved, string scalar name)
 	for (j=1; j<=rows(names); j++) {
 		v = igras_cert_table(select(z,z[.,2]:==names[j]))
 		n = substr(names[j],5,.)
-		part = tokens(subinstr(n,"_"," "))
+		part = tokens(subinstr(n,"_"," ",1))
 		if (n=="x") a = st_matrix("e(X)")
 		else if (n=="seed") a = st_matrix("e(X_seed)")
 		else if (anyof(("se","lower","upper"),n)) a = st_matrix("e("+n+")")
@@ -693,7 +700,7 @@ mata: igras_cert_case(saved,"version1_tmpinvi")
 quietly igras full, `opts'
 matrix K = e(X)
 local before : e(matrices)
-quietly igras full, `opts' reports(gls) level(50)
+quietly igras full, `opts' reports(gls) level(50) doubt
 local stored : e(matrices)
 assert mreldif(e(X),K)==0 & "`stored'"=="`before'"
 
@@ -975,7 +982,7 @@ igras_cert_fails 416 "noimpute requires a complete table" "`tables'" ///
 	"`tables' noimpute" "`opts'"
 igras_cert_fails 459 "bounds contradict the sign" "`tables'" ///
 	"`tables' upperbound(0)" "`opts'"
-igras_cert_fails 198 "reports() must be huber or gls" "`tables'" ///
+igras_cert_fails 198 "reports() must be huber, gls or bounded" "`tables'" ///
 	"`tables' reports(ols)" "`opts'"
 igras_cert_fails 198 "conflict() must be error or rescale" "`tables'" ///
 	"`tables' conflict(mean)" "`opts'"
@@ -1046,13 +1053,19 @@ void igras_cert_second(string matrix saved, string scalar name)
 	string rowvector part
 	string scalar n, m
 	real matrix a, v
-	real scalar j
+	real scalar j, least
 	z = select(saved,(saved[.,1]:==name):&(substr(saved[.,2],1,4):=="out_"))
 	names = uniqrows(z[.,2])
+	// The ends of the intervals are as exact as the standard errors.
+	least = 1e-3
+	if (anyof(names,"out_se")) {
+		v = igras_cert_table(select(z,z[.,2]:=="out_se"))
+		if (any(v:<.)) least = max((max(v),least))
+	}
 	for (j=1; j<=rows(names); j++) {
 		v = igras_cert_table(select(z,z[.,2]:==names[j]))
 		n = substr(names[j],5,.)
-		part = tokens(subinstr(n,"_"," "))
+		part = tokens(subinstr(n,"_"," ",1))
 		if (anyof(("x","seed"),n)) {
 			a = st_matrix(n=="x" ? "e(X)" : "e(X_seed)")
 			igras_cert_near(a,v,1e-9,name+" "+n)
@@ -1070,7 +1083,8 @@ void igras_cert_second(string matrix saved, string scalar name)
 			a = a[.,selectindex(st_matrixcolstripe(m)[.,2]:==part[2])]
 		}
 		else a = st_numscalar("e(rec_"+n+")")
-		igras_cert_near(a,v,1e-6,name+" "+n)
+		igras_cert_near(a,v,1e-6,name+" "+n,
+		                anyof(("lower","upper"),n) ? least : 1e-3)
 	}
 }
 end
@@ -1442,4 +1456,319 @@ mata: st_matrix("R",rowsum(st_matrix("S")))
 mata: st_matrix("C",colsum(st_matrix("S")))
 capture igras full, brow(R) bcol(C) ival(v1-v3) serow(.0001) secol(.0001)
 assert _rc==459
+
+* Version 2.1: doubt, bounded weights, the note on subtotals that do not fit,
+* intervals that end at a known sign. igras_cases3.csv holds 54 calls.
+findfile igras_cases3.csv
+local cases `"`r(fn)'"'
+mata:
+// The numbers of the subtotals in the note with this text, 0 without it.
+real rowvector igras_cert_named(string scalar text)
+{
+	string rowvector notes
+	real scalar i
+	notes = tokens(st_global("e(rec_notes)"))
+	for (i=1; i<=cols(notes); i++) {
+		if (!strpos(notes[i],text)) continue
+		if (regexm(notes[i],"(for subtotal |above 50%[)]: )([0-9, ]+)")) {
+			return(strtoreal(tokens(subinstr(regexs(2),","," "))))
+		}
+	}
+	return(0)
+}
+real rowvector igras_cert_far()
+{
+	return(igras_cert_named("disagree more than the standard errors allow"))
+}
+// Results and notes of the last call against those of a saved case.
+void igras_cert_third(string matrix saved, string scalar name)
+{
+	string matrix z
+	igras_cert_second(saved,name)
+	z = select(saved,saved[.,1]:==name)
+	igras_cert_near(igras_cert_far(),
+		igras_cert_table(select(z,z[.,2]:=="note_far")),0,name+", note")
+	igras_cert_near(igras_cert_named("doubtful subtotals"),
+		igras_cert_table(select(z,z[.,2]:=="note_doubtful")),0,
+		name+", doubtful subtotals")
+}
+end
+mata: saved = igras_cert_read(st_local("cases"))
+mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
+assert `: word count `names''==54
+foreach name of local names {
+	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
+	quietly igras full, `opts'
+	mata: igras_cert_third(saved,"`name'")
+	assert "`e(rec_route)'"!=""
+	display "SAVED CASE `name' reproduced"
+}
+
+* doubt is the average of its explanations, here calculated by hand.
+capture program drop igras_cert_square
+program igras_cert_square
+	* a 4 x 4 table of 100, one earlier table and the subtotals c_sub, c_bsub,
+	* c_sesub; options of igras
+	drop _all
+	set obs 4
+	forvalues j=1/4 {
+		generate double v`j' = 100
+	}
+	matrix c_brow = J(4,1,400)
+	matrix c_h1 = J(4,4,100)+6*((1\-1\1\-1)*(1,-1,-1,1)+(1\1\-1\-1)*(1,1,-1,-1))
+	igras full, brow(c_brow) bcol(c_brow) ival(v1-v4) history(c_h1) ///
+		sub(c_sub) bsub(c_bsub) sesub(c_sesub) `0'
+end
+capture program drop igras_cert_hand
+program igras_cert_hand
+	* the sum of a block of 2 x 2 cells: one or more reports, their standard
+	* errors (one number for all, or one for each), options of igras
+	gettoken value 0 : 0
+	gettoken se 0 : 0
+	mata: st_matrix("c_bsub",strtoreal(tokens(st_local("value")))')
+	mata: st_matrix("c_sesub",strtoreal(tokens(st_local("se")))')
+	local n = rowsof(c_bsub)
+	if rowsof(c_sesub)==1 matrix c_sesub = J(`n',1,c_sesub[1,1])
+	matrix c_sesub = c_sesub[1..`n',1]
+	mata: st_matrix("c_sub",J(`n',1,(1,1,0,0,1,1,J(1,10,0))))
+	igras_cert_square `0'
+end
+mata:
+// d: reports less the table, g: variance of the sum for the weights, wide: that
+// of its errors. Mean, variance, probabilities of each report and of the table.
+real rowvector igras_cert_by_hand(real colvector d, real colvector se,
+	real rowvector share, real scalar g, real scalar wide)
+{
+	real matrix flags, S
+	real colvector l, m, v, own
+	real rowvector K, prior, w
+	real scalar n, i, jump, more
+	n = rows(d)
+	jump = 99*(g+1/mean(1:/(se:^2)))
+	// Table and report of the same sum are never both wrong.
+	flags = mod(floor((0::(2^(n+1)-1))*(1:/(2:^(0..n)))),2)
+	m = rowsum(flags[.,1..n]):>0
+	flags = select(flags,!(m:&flags[.,n+1]))
+	prior = J(1,n,share[1]),share[2]
+	l = m = v = J(rows(flags),1,0)
+	for (i=1; i<=rows(flags); i++) {
+		own = se:^2+jump*flags[i,1..n]'
+		more = jump*flags[i,n+1]
+		S = J(n,n,g+more)+diag(own)
+		K = (g+more)*colsum(invsym(S))
+		l[i] = sum(ln(flags[i,.]:*prior+(1:-flags[i,.]):*(1:-prior)))-
+			(ln(det(S))+d'*invsym(S)*d)/2
+		m[i] = K*d
+		v[i] = (1-sum(K))^2*(wide+more)+(K:^2)*own
+	}
+	w = exp(l:-max(l))'
+	w = w/sum(w)
+	return((w*m,w*(v+m:^2)-(w*m)^2,w*flags))
+}
+// The last call against the average by hand. old: subtotals without doubt.
+void igras_cert_average(real matrix old, real rowvector share, real scalar g,
+                        real scalar wide)
+{
+	real matrix T
+	real rowvector a
+	real scalar n
+	T = st_matrix("e(rec_subtotals)")
+	n = rows(T)
+	a = igras_cert_by_hand(old[.,1]:-400,old[.,2],share,g,wide)
+	igras_cert_near(T[.,(1,2,3,4,8)],old[.,(1,2,3,4,8)],0,"average, table")
+	igras_cert_near(T[.,5],sqrt(a[2]:+((400+a[1]):-old[.,3]):^2),1e-9,
+	                "average, se")
+	igras_cert_near(T[.,9],a[3..(n+2)]',1e-9,"average, p_report")
+	igras_cert_near(T[.,10],J(n,1,a[n+3]),1e-9,"average, p_table")
+}
+end
+* the two variances: from a precise report and from a useless one
+quietly igras_cert_hand 401 1 reports(gls)
+matrix T = e(rec_subtotals)
+scalar g = (T[1,3]-400)/(401-T[1,3])
+quietly igras_cert_hand 401 1e7
+matrix T = e(rec_subtotals)
+scalar wide = T[1,5]^2
+foreach value in 410 420 430 440 460 500 "430 430" "440 440" "440 400" ///
+	"440 360" "420 430 460" {
+	foreach se in 4 1 "2 5 9" {
+		quietly igras_cert_hand "`value'" "`se'"
+		mata: old = st_matrix("e(rec_subtotals)")
+		foreach share in ".02 .02" ".2 .2" ".05 .3" {
+			quietly igras_cert_hand "`value'" "`se'" doubt(`share')
+			mata: igras_cert_average(old,strtoreal(tokens("`share'")), ///
+				st_numscalar("g"),st_numscalar("wide"))
+		}
+	}
+}
+
+* doubt changes only the standard errors, and its results are kept by a replay.
+mata: igras_cert_case(saved,"gross")
+local opts = regexr("`opts'"," doubt\([^)]*\)","")
+quietly igras full, `opts'
+matrix K = e(X)
+matrix V = e(se)
+matrix T = e(rec_subtotals)
+local before : e(matrices)
+assert "`: colnames T'"=="given se_given estimate change se lower upper weight"
+foreach off in doubt(0) "doubt(0 0)" {
+	quietly igras full, `opts' `off'
+	local stored : e(matrices)
+	assert mreldif(e(X),K)==0 & mreldif(e(se),V)==0 & "`stored'"=="`before'"
+}
+quietly igras full, `opts' doubt
+matrix D = e(rec_doubt)
+matrix P = e(rec_subtotals)
+matrix E = e(se)
+assert mreldif(e(X),K)==0 & mreldif(E,V)>.01
+assert D[1,1]==.02 & D[1,2]==.02 & "`: colnames D'"=="report table"
+assert "`: colnames P'"=="`: colnames T' p_report p_table"
+mata: igras_cert_near(st_matrix("P")[.,(1,2,3,4,8)], ///
+	st_matrix("T")[.,(1,2,3,4,8)],0,"table with doubt")
+foreach same in doubt(.02) "doubt(.02 .02)" "doubt doubt(.02 .02)" {
+	quietly igras full, `opts' `same'
+	assert mreldif(e(se),E)==0 & mreldif(e(rec_subtotals),P)==0
+}
+quietly igras
+assert mreldif(e(se),E)==0 & mreldif(e(rec_doubt),D)==0
+mata: igras_cert_near(st_matrix("e(rec_subtotals)"),st_matrix("P"),0,"replay")
+
+* A prior share of zero rules an explanation out.
+quietly igras_cert_hand 500 4 doubt(.05 0)
+matrix T = e(rec_subtotals)
+assert T[1,10]==0 & T[1,9]>.99
+quietly igras_cert_hand 500 4 doubt(0 .05)
+matrix T = e(rec_subtotals)
+assert T[1,9]==0 & T[1,10]>.99
+
+* Wrong values are explained, also without the other new options.
+mata: igras_cert_case(saved,"usual")
+local opts = regexr("`opts'"," doubt\([^)]*\)","")
+local must doubt() must hold one or two numbers from 0 to 0.5
+foreach bad in yes -.1 .6 1 ".1 .1 .1" . ".1 ." ".1 yes" {
+	igras_cert_says 198 "`must'" `opts' doubt(`bad')
+}
+igras_cert_says 198 "`must'" ival(v*) brow(c_brow) bcol(c_bcol) doubt(2)
+igras_cert_says 198 "reports() must be huber, gls or bounded" ///
+	`opts' reports(best)
+local ten = 10*"410 "
+capture noisily igras_cert_hand "`ten'410" 4 doubt
+assert _rc==198 & "`e(cmd)'"==""
+quietly igras_cert_hand "`ten'" 4 doubt
+assert rowsof(e(rec_subtotals))==10
+* Without a subtotal there is nothing to doubt.
+mata: igras_cert_case(saved,"no_subtotal")
+quietly igras full, `opts'
+assert strpos(`"`e(rec_notes)'"',"nothing was changed")>0
+
+* bounded: the force of a subtotal is at most limit/s with limit = min(1.345,
+* 1.96 s sqrt(h)), where h is its own element of the inverse of all variances.
+* All cells are equal, so that the covariance matrix V of the table is known.
+mata:
+void igras_cert_bounded(real matrix L, real colvector b, real colvector s,
+                        real matrix V, real scalar smaller)
+{
+	real colvector x, limit, r
+	real matrix T
+	x = colshape(st_matrix("e(X)"),1)
+	limit = 1.96*s:*sqrt(diagonal(invsym(L*V*L'+diag(s:^2))))
+	limit = rowmin((J(rows(s),1,1.345),limit))
+	smaller = smaller+sum(limit:<1.344)
+	r = (b-L*x):/s
+	igras_cert_near(x,
+		100:+V*(L'*(rowmin((rowmax((r,-limit)),limit)):/s)),1e-7,"bounded")
+	T = st_matrix("e(rec_subtotals)")
+	igras_cert_near(T[.,8],rowmin((J(rows(s),1,1),limit:/abs(r))),1e-7,
+	                "bounded, weights")
+}
+V = I(4):-1/4
+V = 72*(V#V)
+smaller = 0
+end
+forvalues k=1/40 {
+	mata: L = mod(7919*`k':+20011*(1::5),65535):+1
+	mata: L = mod(floor(L*(1:/(2:^(0..15)))),2)
+	mata: s = (1 \ 3 \ 8 \ 20 \ .5)[1:+mod(`k':+3*(1::5),5)]
+	mata: b = 100*rowsum(L):* ///
+		(1 \ 1.02 \ .9 \ 1.1 \ .97)[1:+mod(`k'*(1::5)+(1::5),5)]
+	mata: st_matrix("c_sub",L)
+	mata: st_matrix("c_bsub",b)
+	mata: st_matrix("c_sesub",s)
+	quietly igras_cert_square reports(bounded)
+	assert reldif(e(rec_phi),.72)<1e-12 & e(rec_held)==0
+	assert "`e(rec_reports)'"=="bounded"
+	mata: igras_cert_bounded(L,b,s,V,smaller)
+}
+mata: assert(smaller>40)
+
+* The note comes at its limit: for one subtotal d^2/(g + s^2) = 3.84.
+scalar edge = sqrt(3.84*(g+16))
+foreach part in .999 1.001 -1.001 {
+	quietly igras_cert_hand `=400+`part'*edge' 4
+	mata: assert(igras_cert_far()==(`part'!=.999))
+}
+foreach reports in huber gls bounded {
+	quietly igras_cert_hand "400 480" 4 reports(`reports')
+	mata: assert(igras_cert_far()==2)
+}
+* An exact subtotal counts, too.
+quietly igras_cert_hand `=400+1.001*sqrt(3.84*g)' 0
+mata: assert(igras_cert_far()==1)
+
+* Intervals of the cells do not cross a known sign. A table that changed a lot
+* since the earlier one has wide intervals.
+clear
+input double(v1 v2 v3)
+20 90 -40
+10 -45 100
+-4 12 15
+end
+mata:
+x = st_data(.,"v1 v2 v3")
+st_matrix("c_brow",1.1*rowsum(x))
+st_matrix("c_bcol",1.1*colsum(x))
+st_matrix("c_h1",x:*(.4,1.6,1.5 \ 1.9,.5,.7 \ 1.8,.6,1.7))
+end
+local opts ival(v1-v3) brow(c_brow) bcol(c_bcol) history(c_h1) level(90)
+quietly igras full, `opts'
+mata:
+x = colshape(st_matrix("e(X)"),1)
+wide = invnormal(.95)*colshape(st_matrix("e(se)"),1)
+assert(any((x:>0):&(x:<wide)) & any((x:<0):&(-x:<wide)) & any(abs(x):>wide))
+low = rowmax((x-wide,(x:>0):*0:+(x:<0):*(x-wide)))
+high = rowmin((x+wide,(x:<0):*0:+(x:>0):*(x+wide)))
+igras_cert_near(colshape(st_matrix("e(lower)"),1),low,1e-12,"lower")
+igras_cert_near(colshape(st_matrix("e(upper)"),1),high,1e-12,"upper")
+// Totals and subtotals can be of either sign.
+T = st_matrix("e(rec_rows)")
+igras_cert_near(T[.,7]-T[.,3],T[.,3]-T[.,6],1e-12,"interval, rows")
+// The bounds of the user hold as well.
+st_local("low",invtokens(strofreal((x-.5*wide)',"%21.0g")))
+st_local("high",invtokens(strofreal((x+.7*wide)',"%21.0g")))
+end
+quietly igras full, `opts' lowerbound(`low') upperbound(`high')
+mata: igras_cert_near(colshape(st_matrix("e(X)"),1),x,1e-9,"inside the bounds")
+mata: igras_cert_near(colshape(st_matrix("e(lower)"),1), ///
+	rowmax((low,x-.5*wide)),1e-9,"lower, bounds")
+mata: igras_cert_near(colshape(st_matrix("e(upper)"),1), ///
+	rowmin((high,x+.7*wide)),1e-9,"upper, bounds")
+
+* The printed text shows the doubt, also after a replay.
+tempfile messages
+local width = c(linesize)
+set linesize 255
+foreach option in doubt "" {
+	quietly log using "`messages'", text replace name(messages)
+	igras_cert_hand 440 4 `option'
+	igras
+	quietly log close messages
+	mata: lines = cat(st_local("messages"))
+	mata: assert(sum(strpos(lines,"Doubt: prior shares .02, .02; largest " + ///
+		"probability of a wrong report .485, of a wrong sum of the table " + ///
+		".485"):>0)==2*("`option'"=="doubt"))
+	mata: assert(sum(strpos(lines,"Doubt:"):>0)==2*("`option'"=="doubt"))
+	mata: assert(any(strpos(lines,"doubtful subtotals (report or"):>0)== ///
+		("`option'"=="doubt"))
+}
+set linesize `width'
 display "iGRAS certification passed"
