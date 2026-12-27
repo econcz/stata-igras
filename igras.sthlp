@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.2  27dec2026}{...}
+{* *! version 2.1.0  27dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
@@ -120,15 +120,23 @@ also be used on its own for a matrix.
 {synopt :{opt hist:ory(matrices)}}Earlier complete tables with the same rows
         and columns, oldest first and equally spaced in time; the last one
         is one step before {cmd:ival()}. The last three are used.{p_end}
-{synopt :{opt report:s(huber | gls)}}Weights of the subtotals with standard
-        errors. With {cmd:huber} (default) a subtotal that is far from the
-        rest of the information loses weight; with {cmd:gls} the stated
-        standard errors are taken literally.{p_end}
+{synopt :{opt report:s(huber | gls | bounded)}}Weights of the subtotals with
+        standard errors. With {cmd:huber} (default) a subtotal that is far
+        from the rest of the information loses weight; with {cmd:gls} the
+        stated standard errors are taken literally; {cmd:bounded} (version
+        2.1) also limits the pull of very precise subtotals.{p_end}
 {synopt :{opt confl:ict(error | rescale)}}What to do if all totals are exact
         but their two sums differ: stop with an error (default), or move
         both sums to their mean.{p_end}
 {synopt :{opt lev:el(#)}}Level of the intervals in percent; default
         {cmd:level(95)} or as set by {helpb set level}.{p_end}
+{synopt :{opt doubt} or {opt doubt(# [#])}}The standard errors also cover the
+        doubt whether a subtotal or the updated table is wrong where the two
+        are far apart (version 2.1); the table does not change. {cmd:doubt}
+        alone sets the prior probabilities of a wrong report and of a wrong
+        sum of the table to .02 and .02. Two numbers from 0 to 0.5 replace
+        them, one number replaces both; 0 means that this figure is never
+        wrong.{p_end}
 {synopt :}In {cmd:arow()} to {cmd:sesub()} a {it:vector} is a matrix, a
         variable in the estimation sample or the numbers themselves, for
         example {cmd:serow(4 3 1)}. These options start the four steps of
@@ -169,7 +177,7 @@ accounting matrices and transaction matrices. It works in two stages:
 {it:seed}), and the generalized RAS method (GRAS) of Temurshoev, Miller and
 Bouwmeester (2013) then rescales the whole seed so that it meets the totals
 exactly within a tolerance, keeping its zeros and the signs of its cells.
-Version 2.0.2 implements the methodology of version 2.0.2 of the Python
+Version 2.1.0 implements the methodology of version 2.1.0 of the Python
 package {bf:pyigras}.
 
 {pstd}
@@ -178,8 +186,9 @@ errors and may disagree, sums of some cells ({it:subtotals}) may be known, and
 tables of earlier years show how much such tables change. iGRAS reconciles this
 information, updates the table and, if earlier tables are given, returns a
 standard error and an interval for every cell, total and subtotal (see
-{ul:{bf:Uncertain totals, subtotals and}} {ul:{bf:standard errors}}). Calls
-written for version 1.0 return the same tables as before, up to rounding.
+{ul:{bf:Uncertain totals, subtotals and}} {ul:{bf:standard errors}}). Version
+2.1 adds the option {cmd:doubt} for subtotals that may be wrong. Calls written
+for version 1.0 return the same tables as before, up to rounding.
 
 {pstd}
 {bf:In plain terms.} You have a table whose row and column totals are
@@ -372,11 +381,12 @@ intermediate fit can be mistaken for the requested table.
 {title:Uncertain totals, subtotals and standard errors (version 2.0)}
 
 {pstd}
-This section describes the additions of version 2.0. They start only if one of
-the options {cmd:arow()}, {cmd:acol()}, {cmd:serow()}, {cmd:secol()},
+This section describes the additions of versions 2.0 and 2.1. They start only
+if one of the options {cmd:arow()}, {cmd:acol()}, {cmd:serow()}, {cmd:secol()},
 {cmd:bsub()}, {cmd:sesub()}, {cmd:sub()} or {cmd:history()} is given, or with
-{cmd:conflict(rescale)}. All other calls run the code of version 1.0 and return
-the same tables up to rounding.
+{cmd:conflict(rescale)}; {cmd:reports()}, {cmd:level()} and {cmd:doubt} alone
+do not start them. All other calls run the code of version 1.0 and return the
+same tables up to rounding.
 
 {pstd}
 {ul:{bf:What is new in plain terms}}
@@ -395,6 +405,10 @@ the new totals, updates the table by GRAS and combines the result with the
 subtotals.{p_end}
 {phang2}{c -} A subtotal that is far from all other information loses weight,
 so that a wrong figure does less harm.{p_end}
+{phang2}{c -} If a subtotal and the updated table are far apart, the numbers
+alone cannot show which of the two is wrong. The option {cmd:doubt} (version
+2.1) then makes the standard errors larger and returns the probabilities of
+both explanations.{p_end}
 {phang2}{c -} The earlier tables show how much such tables change from one year
 to the next. With them, each cell, total and subtotal gets a standard error and
 an interval.{p_end}
@@ -502,6 +516,21 @@ longer grows with the distance. The errors of the subtotals must be
 independent. Exact subtotals are met exactly.{p_end}
 {phang2}{c -} {cmd:reports(gls)}. The stated standard errors are taken
 literally (generalized least squares).{p_end}
+{phang2}{c -} {cmd:reports(bounded)} (version 2.1). As with
+{cmd:reports(huber)}, but a subtotal that is more precise than the updated
+table has a smaller constant than 1.345: {it:k_m} = min(1.345, 1.96 {it:u_m}
+sqrt({it:p_m})), where {it:p_m} is its diagonal element of {bf:P} = ({bf:L}
+{bf:V} {bf:L}' + {bf:U})^+. The pull of a single subtotal then grows only up to
+a distance of 1.96 joint standard errors of the report and the updated table.
+This limits the harm of a wrong figure with a very small standard error; a
+right one that shows a real change of the cells loses weight in the same
+way.{p_end}
+{phang2}{c -} {it:Subtotals that do not fit.} If {bf:d}' {bf:P} {bf:d} is
+larger than 3.84 {it:r}, with {bf:d} = {bf:c} - {bf:L} {bf:y} and {it:r}
+independent subtotals, the subtotals contradict the updated table more than all
+standard errors allow. A note then names the subtotal that is farthest from the
+table. It cannot tell whether a subtotal or a total is wrong, whether standard
+errors are too small, or whether the cells have really changed.{p_end}
 
 {pstd}
 {ul:{bf:Standard errors and intervals}}
@@ -517,8 +546,9 @@ error of this update, the error of the cells completed in step 1, and the
 errors of the totals and of the common growth. The subtotals then reduce it by
 the formulas of step 4.{p_end}
 {phang2}{c -} {bf:Intervals.} {cmd:e(lower)} and {cmd:e(upper)} are the
-estimate +/- 1.96 standard errors for {cmd:level(95)}. They are not cut at
-zero.{p_end}
+estimate +/- 1.96 standard errors for {cmd:level(95)}. The interval of a cell
+ends at zero or at a bound if it would cross it, because the sign of the cell
+is known. The intervals of totals and subtotals are not cut.{p_end}
 {phang2}{c -} {bf:No standard error.} A cell held at a limit has none
 ({cmd:.}). Without earlier tables there are no standard errors at all; with
 fewer than three earlier updates a note says so. Structural zeros, fixed cells,
@@ -527,7 +557,74 @@ standard error 0.{p_end}
 {phang2}{c -} {bf:Two variance laws.} Step 4 takes its weights from {it:phi}
 |{it:y}|, the standard errors use {it:a} |{it:y}| + {it:b} |{it:y}|^2. More
 information never increases a standard error under {cmd:reports(gls)} if both
-laws agree; otherwise small increases are possible.{p_end}
+laws agree; otherwise small increases are possible. With {cmd:doubt} a subtotal
+that does not fit enlarges them on purpose.{p_end}
+
+{pstd}
+{ul:{bf:Doubtful subtotals}}
+
+{pstd}
+If a subtotal is far from the updated table, one of the two figures is probably
+wrong, and one report alone does not show which one. The standard errors of
+step 4 do not cover this doubt. The option {cmd:doubt} (version 2.1) adds it to
+them. It is off by default.
+
+{phang2}{c -} {bf:Three explanations} are weighed for every sum with a
+subtotal: both figures are as good as their standard errors say; the report is
+wrong; the updated table is wrong there, because the cells have really changed.
+A wrong figure has one more error with the variance 99 ({it:v} + {it:u}^2),
+where {it:v} is the variance of the updated sum in step 4 and {it:u}^2 the
+variance of the report. The prior probability is 0.02 for a wrong report and
+0.02 for a wrong sum of the table, as in a model of Taplin and Raftery (1994).
+You can set other values, for example if your reports are wrong more
+often.{p_end}
+{phang2}{c -} {bf:All subtotals together.} The explanations of all sums are
+judged together. Two reports of one sum can therefore support each
+other.{p_end}
+{phang2}{c -} {bf:The table does not change.} It stays that of {cmd:reports()}.
+The new variance of a cell or a sum is the variance of the average of all
+explanations plus the squared distance of this average from the table.{p_end}
+{phang2}{c -} {bf:Two probabilities.} {cmd:p_report} is the probability that
+the report is wrong, {cmd:p_table} the probability that the updated table is
+wrong in this sum. A note names the subtotals for which the two add up to more
+than 50%.{p_end}
+
+{pstd}
+{bf:Example.} In the updated table a block of cells adds up to 400; the
+standard error of this sum in step 4 is 8.5. The reports of the sum have a
+stated standard error of 4. The table shows the results with
+{cmd:reports(huber)}; {cmd:doubt} changes the standard error, but not the
+estimate.
+
+                              Standard     With          Report   Table
+    Report         Estimate      error    doubt           wrong   wrong
+    {hline 67}
+    410               408.2        3.9      4.0              0%      0%
+    420               416.4        3.9      4.7              2%      2%
+    430               424.2        4.0     12.5             20%     20%
+    440               424.2        6.1     21.7             49%     49%
+    500               424.2        9.4     56.6             50%     50%
+    440 and 440       436.0        2.8      5.0       0% and 0%     97%
+    440 and 400       404.4        3.6      5.8     100% and 0%      0%
+    440 and 360       400.0        6.7     14.5     96% and 96%      0%
+
+{phang2}{c -} {bf:Near the updated table} (410 and 420) the option changes
+little.{p_end}
+{phang2}{c -} {bf:One report far from the table} (440 and 500). Both
+explanations are about equally probable, and the interval now contains both
+figures. Without {cmd:doubt} it goes from 412 to 436 for the report 440 and
+contains neither 400 nor 440.{p_end}
+{phang2}{c -} {bf:A second report decides.} If both reports are 440, the table
+is wrong there with a probability of 97%. If the second report is 400, the
+first one is wrong. If the two are far from the table on opposite sides, both
+are probably wrong.{p_end}
+
+{pstd}
+In a simulation with subtotals wrong by 50%, the 95% intervals of these sums
+contained the true sum in 83% of the cases (46% without {cmd:doubt}). If the
+cells had really changed by 50%, it was 82% (39%), and if nothing was unusual,
+96% (94%). The option does not make the table more exact: it is a warning, and
+a person should look at the report.
 
 {pstd}
 {ul:{bf:Which setting to use}}
@@ -536,12 +633,18 @@ laws agree; otherwise small increases are possible.{p_end}
 {bf:known, at least roughly.} Give {cmd:serow()} and {cmd:secol()} (one number
 for all rows or columns is enough) and, if you have earlier tables,
 {cmd:history()}.{p_end}
+{phang2}{c -} {bf:Only past revisions of a figure} {bf:are known.} The 90%
+quantile of the absolute revisions divided by 1.645 is a usable standard error.
+A revision is the distance between two editions and not from the truth, so this
+is a lower limit, and with few revisions it is uncertain.{p_end}
 {phang2}{c -} {bf:A new total is not known.} Give a rough value with a very
 large standard error. The total then follows from the other totals and, with
 {cmd:history()}, from their common growth.{p_end}
 {phang2}{c -} {bf:Some subtotals are doubtful.} Keep {cmd:reports(huber)}, the
-default. The final {cmd:weight} in {cmd:e(rec_subtotals)} shows which subtotals
-do not fit.{p_end}
+default. The final {cmd:weight} in {cmd:e(rec_subtotals)} and the notes show
+which subtotals do not fit; {cmd:doubt} also corrects the standard errors.
+{cmd:reports(bounded)} is a choice for precise subtotals if wrong reports are
+more likely than real changes of the cells.{p_end}
 {phang2}{c -} {bf:All subtotals and their standard} {bf:errors can be trusted.}
 {cmd:reports(gls)} takes them literally. If every subtotal lies within 1.345
 standard errors of the table, both settings give the same result.{p_end}
@@ -619,6 +722,19 @@ distance from the limit is at most 1e-6 of its size.{p_end}
 leave a cell only one value. If this value misses a bound by no more than the
 rounding of the totals (ten times the tolerance of GRAS), the cell is set to
 the bound; otherwise the call stops with an error.{p_end}
+{phang2}{c -} {bf:Subtotals that do not fit.} The number {it:r} in the limit
+3.84 {it:r} of step 4 is the rank of {bf:P}; exact subtotals count, too. The
+note names the subtotal with the largest |({bf:P} {bf:d})_m| / sqrt({it:p_m}):
+its distance, in standard errors, from what the updated table and the other
+subtotals say about it. If {it:phi} is unknown, there is no such note.{p_end}
+{phang2}{c -} {bf:Doubt.} Subtotals with standard errors that add up the same
+cells are reports of one sum. {it:u}^2 is then the harmonic mean of their
+variances, and at most 10 such reports are possible. A report and the sum of
+the table are not taken as wrong at the same time. If the exact figures
+determine a sum, only its reports can be wrong. Up to 4,096 combinations of
+explanations are all added up. If there are more, sums that hardly influence
+each other are treated in separate groups, and combinations with a very small
+probability are left out.{p_end}
 {phang2}{c -} {bf:Stated standard errors.} They are 0 (exact) or between 1e-100
 and 1e100, because their squares are needed.{p_end}
 {phang2}{c -} {bf:Rounding.} Whether a very small number is only rounding noise
@@ -866,6 +982,11 @@ Gallego and Wood 2009) and its modification MKRAS (de la Torre Cuevas, Pereira
 López and López Iglesias 2024), GRAS with exact subtotals (MR-GRAS; Temursho,
 Oosterhaven and Cardenete 2021), and CRAS, which corrects RAS by the errors of
 past updates, cell by cell (Mínguez, Oosterhaven and Escobedo 2009).
+
+{pstd}
+The option {cmd:doubt} weighs a wrong figure against a real change. Models with
+both explanations exist in forecasting (Harrison and Stevens 1976) and for
+field trials (Taplin and Raftery 1994).
 
 {pstd}
 To the author's knowledge, one variance law {it:a} |{it:x}| + {it:b} |{it:x}|^2
@@ -1184,7 +1305,8 @@ With the options of version 2.0, {cmd:e(X_seed)} is the complete older table
 (step 3) and {cmd:e(X)} is the final table (step 4). {cmd:igras} also
 displays how the older table was completed, the largest changes of the totals
 and subtotals, the smallest weight of a subtotal, what was learned from the
-earlier tables, and a note for every fallback. It adds to {cmd:e()}:
+earlier tables, and a note for every fallback and for subtotals that do not
+fit. It adds to {cmd:e()}:
 
 {synoptset 23 tabbed}{...}
 {p2col 5 23 26 2: Scalars}{p_end}
@@ -1205,10 +1327,11 @@ earlier tables, and a note for every fallback. It adds to {cmd:e()}:
 {synopt:{cmd:e(rec_level)}}level of the intervals in percent{p_end}
 
 {p2col 5 23 26 2: Macros}{p_end}
-{synopt:{cmd:e(rec_reports)}}{cmd:huber} or {cmd:gls}{p_end}
+{synopt:{cmd:e(rec_reports)}}{cmd:huber}, {cmd:gls} or {cmd:bounded}{p_end}
 {synopt:{cmd:e(rec_route)}}way the older table was completed:
        {cmd:complete}, {cmd:history} or {cmd:tmpinvi}{p_end}
-{synopt:{cmd:e(rec_notes)}}a note for every fallback{p_end}
+{synopt:{cmd:e(rec_notes)}}a note for every fallback and for subtotals that
+       do not fit{p_end}
 
 {p2col 5 23 26 2: Matrices}{p_end}
 {synopt:{cmd:e(se)}}standard errors of the cells; missing for a cell at a
@@ -1221,7 +1344,11 @@ earlier tables, and a note for every fallback. It adds to {cmd:e()}:
        {cmd:upper}){p_end}
 {synopt:{cmd:e(rec_cols)}}the same for the column totals{p_end}
 {synopt:{cmd:e(rec_subtotals)}}the same for the subtotals, with the final
-       {cmd:weight} (1 = as stated){p_end}
+       {cmd:weight} (1 = as stated) and, with {cmd:doubt}, the
+       probabilities that the report ({cmd:p_report}) or the sum of the
+       table ({cmd:p_table}) is wrong{p_end}
+{synopt:{cmd:e(rec_doubt)}}the two prior probabilities, only with
+       {cmd:doubt}{p_end}
 {synopt:{cmd:e(rec_info)}}the scalars {cmd:e(rec_g)} to
        {cmd:e(rec_level)}, in this order{p_end}
 
@@ -1294,8 +1421,9 @@ uncertain, give their standard errors ({cmd:serow()}, {cmd:secol()}) or use
 {bf:history(): ... must be a complete} {bf:# x # matrix} (503),
 {bf:sub() must hold 0 and 1, with one} {bf:row per subtotal and one column}
 {bf:per cell (# x #)} (503), {bf:subtotals need bsub() (values) and}
-{bf:sub() (cells)} (198), {bf:reports() must be huber or gls,}
-{bf:conflict() must be error or} {bf:rescale} (198){p_end}
+{bf:sub() (cells)} (198), {bf:reports() must be huber, gls or}
+{bf:bounded, conflict() must be error} {bf:or rescale} (198),
+{bf:doubt() must hold one or two} {bf:numbers from 0 to 0.5} (198){p_end}
 {pmore}
 An option with a wrong size or invalid values. A standard error is 0 (exact) or
 a number between these limits, because its square is needed.{p_end}
@@ -1393,6 +1521,13 @@ first stage of version 1.0 is not called.{p_end}
 More than 1,000 rounds. Use {cmd:reports(gls)} and check the subtotals.{p_end}
 
 {phang}
+{bf:doubt: more than 10 subtotals} {bf:report the same sum of cells}
+(198){p_end}
+{pmore}
+The number of explanations doubles with every further report of the same sum.
+Combine some of these reports into one before the call.{p_end}
+
+{phang}
 {bf:Note: the grand totals differ by #} {bf:standard errors of their}
 {bf:difference: all stated standard} {bf:errors of the totals were}
 {bf:multiplied by #}{p_end}
@@ -1433,6 +1568,30 @@ Give a second one if you have it.{p_end}
 Give the totals of the older table ({cmd:arow()}, {cmd:acol()}) and
 {cmd:history()}.{p_end}
 
+{phang}
+{bf:Note: subtotals and updated table} {bf:disagree more than the standard}
+{bf:errors allow, most of all for} {bf:subtotal #: ...}{p_end}
+{pmore}
+The subtotals contradict the updated table. A subtotal or a total may be wrong,
+standard errors may be too small, or the cells have really changed. Check the
+source of the named subtotal first. {cmd:doubt} enlarges the standard errors
+where the answer is open.{p_end}
+
+{phang}
+{bf:Note: doubtful subtotals (report} {bf:or table wrong with a probability}
+{bf:above 50%): ...}{p_end}
+{pmore}
+Only with {cmd:doubt}. Either the report or the updated table is probably wrong
+there; {cmd:p_report} and {cmd:p_table} say how probable each is. A person
+should look at these figures.{p_end}
+
+{phang}
+{bf:Note: doubt: there is no subtotal} {bf:with a standard error, nothing was}
+{bf:changed}{p_end}
+{pmore}
+{cmd:doubt} judges only subtotals with a standard error. Totals and exact
+subtotals are taken as right.{p_end}
+
 {marker limitations}{...}
 {title:Limitations}
 
@@ -1464,14 +1623,28 @@ variances.{p_end}
 {phang2}{c -} {bf:Gross errors.} {cmd:reports(gls)} is sensitive to a wrong
 subtotal. {cmd:reports(huber)} is less sensitive but not immune, and its
 standard errors are approximate, because the final weights are treated as
-known. Both settings concern the subtotals only: a wrong total is noticed only
-if the two grand totals disagree.{p_end}
+known. {cmd:reports(bounded)} limits the harm of a precise wrong subtotal
+further, but a right one that shows a real change of the cells loses weight in
+the same way, and it does not help where two subtotals contradict each other. A
+subtotal with the standard error 0 has no limit. These settings concern the
+subtotals only: a wrong total is noticed only if the two grand totals disagree
+or if the subtotals contradict the updated table.{p_end}
+{phang2}{c -} {bf:Doubt.} {cmd:doubt} does not make the table more exact. It
+does not see a wrong subtotal near the updated table, it believes two subtotals
+with the same mistake, and its probabilities are rough.{p_end}
 {phang2}{c -} {bf:Cells at a limit} have no standard error and no
 interval.{p_end}
 {phang2}{c -} {bf:Earlier tables} must be complete, have the same rows and
 columns and be equally spaced in time. If none of the earlier updates has an
 error, {it:a} = {it:b} = 0, and the standard errors contain only the errors of
 the totals and subtotals.{p_end}
+{phang2}{c -} {bf:Length of the update.} The standard errors are meant for a
+new table that is about as far from the older one as the earlier tables are
+from each other. In a test with yearly tables the 95% intervals of the cells
+held in 91% of the cases for a new table three years away and in 86% for five
+years. Earlier tables as far apart as the new one did not help: the intervals
+held in 97 to 98% of the cases, but they were two to three times as wide, and
+the table did not become more exact.{p_end}
 {phang2}{c -} {bf:Signs and zeros} are those of the older table and do not
 change.{p_end}
 {phang2}{c -} {bf:Small units.} The tolerance of GRAS is relative to at least
@@ -1479,6 +1652,39 @@ change.{p_end}
 {cmd:grastolerance()}.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.1.0}
+
+{pstd}
+Version 2.1.0 adds two options for subtotals that may be wrong. The default
+settings are the same: calls without the new options return the same tables and
+the same standard errors as version 2.0.2. Only some intervals are shorter,
+because they now end at zero or at a bound.
+
+{p 8 10 2}
+- {bf:Doubtful subtotals} ({cmd:doubt}). If a subtotal and the updated table
+are far apart, one of the two is probably wrong. With this option the standard
+errors also cover the doubt which one it is, and every subtotal gets two
+probabilities: that the report is wrong and that the table is wrong there. The
+table does not change. The option is off by default.{p_end}
+{p 8 10 2}
+- {bf:{cmd:reports(bounded)}.} This third setting for the weights of the
+subtotals limits the pull of a subtotal that is more precise than the updated
+table more strictly than {cmd:reports(huber)}.{p_end}
+{p 8 10 2}
+- {bf:A new note.} If the subtotals contradict the updated table more than all
+standard errors allow, a note names the subtotal that is farthest from
+it.{p_end}
+{p 8 10 2}
+- {bf:Intervals.} The interval of a cell no longer crosses zero or a bound,
+because the sign of the cell is known. The standard errors are the same.{p_end}
+{p 8 10 2}
+- {bf:Speed.} The exact sums of the balancing are calculated for all rows at
+once. The results are the same; large tables need less time.{p_end}
+{p 8 10 2}
+- {bf:Documentation.} The new section "Doubtful subtotals", how to get standard
+errors from past revisions, and what the standard errors mean if the new table
+is several years away.{p_end}
+
 {title:What's new in version 2.0.2}
 
 {pstd}
@@ -1675,6 +1881,12 @@ Goodman, L. A. (1979). Simple models for the analysis of association in
     {browse "https://doi.org/10.1080/01621459.1979.10481650"}.
 
 {p 8 8 2}
+Harrison, P. J., & Stevens, C. F. (1976). Bayesian forecasting. Journal of the
+    Royal Statistical Society. Series B (Methodological), 38(3), 205-228.
+    Available from
+    {browse "https://doi.org/10.1111/j.2517-6161.1976.tb01586.x"}.
+
+{p 8 8 2}
 Huang, W., Kobayashi, S., & Tanji, H. (2008). Updating an input-output matrix
     with sign-preservation: Some improved objective functions and their
     solutions. Economic Systems Research, 20(1), 111-123. Available from
@@ -1726,6 +1938,11 @@ Stone, R. (1961). Input-Output and National Accounts. Organisation for European
 Stone, R., Champernowne, D. G., & Meade, J. E. (1942). The precision of
     national income estimates. The Review of Economic Studies, 9(2), 111-125.
     Available from {browse "https://doi.org/10.2307/2967664"}.
+
+{p 8 8 2}
+Taplin, R. H., & Raftery, A. E. (1994). Analysis of agricultural field trials
+    in the presence of outliers and fertility jumps. Biometrics, 50(3),
+    764-781. Available from {browse "https://doi.org/10.2307/2532790"}.
 
 {p 8 8 2}
 Temursho, U., Oosterhaven, J., & Cardenete, M. A. (2021). A multi-regional

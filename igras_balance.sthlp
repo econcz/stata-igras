@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.2  27dec2026}{...}
+{* *! version 2.1.0  27dec2026}{...}
 {viewerjumpto "Syntax" "igras_balance##syntax"}{...}
 {viewerjumpto "Description" "igras_balance##description"}{...}
 {viewerjumpto "Methods" "igras_balance##methods"}{...}
@@ -348,6 +348,12 @@ only to the precision of the cells.{p_end}
 many thousands of sweeps.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.1.0}
+
+{pstd}
+The exact sums are calculated for all rows at once. The results are the same;
+large tables need less time.
+
 {title:What's new in version 2.0.2}
 
 {pstd}
