@@ -1458,11 +1458,12 @@ capture igras full, brow(R) bcol(C) ival(v1-v3) serow(.0001) secol(.0001)
 assert _rc==459
 
 * Version 2.1: doubt, bounded weights, the note on subtotals that do not fit,
-* intervals that end at a known sign. igras_cases3.csv holds 54 calls.
+* intervals that end at a known sign. igras_cases3.csv holds 71 calls.
 findfile igras_cases3.csv
 local cases `"`r(fn)'"'
 mata:
-// The numbers of the subtotals in the note with this text, 0 without it.
+// The numbers of the subtotals in the note with this text, 0 without it. A note
+// has to name a subtotal: there is no subtotal 0.
 real rowvector igras_cert_named(string scalar text)
 {
 	string rowvector notes
@@ -1470,9 +1471,9 @@ real rowvector igras_cert_named(string scalar text)
 	notes = tokens(st_global("e(rec_notes)"))
 	for (i=1; i<=cols(notes); i++) {
 		if (!strpos(notes[i],text)) continue
-		if (regexm(notes[i],"(for subtotal |above 50%[)]: )([0-9, ]+)")) {
-			return(strtoreal(tokens(subinstr(regexs(2),","," "))))
-		}
+		assert(regexm(notes[i],
+			"(for subtotal |above 50%[)]: )([1-9][0-9, ]*)"))
+		return(strtoreal(tokens(subinstr(regexs(2),","," "))))
 	}
 	return(0)
 }
@@ -1495,7 +1496,7 @@ void igras_cert_third(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==54
+assert `: word count `names''==71
 foreach name of local names {
 	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
 	quietly igras full, `opts'
@@ -1645,21 +1646,35 @@ assert T[1,9]==0 & T[1,10]>.99
 mata: igras_cert_case(saved,"usual")
 local opts = regexr("`opts'"," doubt\([^)]*\)","")
 local must doubt() must hold one or two numbers from 0 to 0.5
-foreach bad in yes -.1 .6 1 ".1 .1 .1" . ".1 ." ".1 yes" {
+foreach bad in yes -.1 .51 1 ".1 .1 .1" . ".1 ." ".1 yes" {
 	igras_cert_says 198 "`must'" `opts' doubt(`bad')
 }
 igras_cert_says 198 "`must'" ival(v*) brow(c_brow) bcol(c_bcol) doubt(2)
 igras_cert_says 198 "reports() must be huber, gls or bounded" ///
 	`opts' reports(best)
+* More than 10 reports of one sum, beside those of other sums and alone
+foreach name in c_sub c_bsub c_sesub {
+	mata: st_matrix("`name'",st_matrix("`name'")[J(11,1,1)\2\3,.])
+}
+igras_cert_says 198 "more than 10 subtotals report the same sum" `opts' doubt
 local ten = 10*"410 "
 capture noisily igras_cert_hand "`ten'410" 4 doubt
 assert _rc==198 & "`e(cmd)'"==""
 quietly igras_cert_hand "`ten'" 4 doubt
 assert rowsof(e(rec_subtotals))==10
-* Without a subtotal there is nothing to doubt.
-mata: igras_cert_case(saved,"no_subtotal")
-quietly igras full, `opts'
-assert strpos(`"`e(rec_notes)'"',"nothing was changed")>0
+* The largest share that is allowed
+quietly igras_cert_hand 410 4 doubt(.5)
+matrix D = e(rec_doubt)
+assert D[1,1]==.5 & D[1,2]==.5
+* Without an uncertain subtotal there is nothing to doubt.
+foreach name in no_subtotal only_exact {
+	mata: igras_cert_case(saved,"`name'")
+	local opts = regexr("`opts'"," doubt\([^)]*\)","")
+	quietly igras full, `opts' doubt(.05 0)
+	assert strpos(`"`e(rec_notes)'"',"nothing was changed")>0
+	matrix D = e(rec_doubt)
+	assert D[1,1]==.05 & D[1,2]==0
+}
 
 * bounded: the force of a subtotal is at most limit/s with limit = min(1.345,
 * 1.96 s sqrt(h)), where h is its own element of the inverse of all variances.
