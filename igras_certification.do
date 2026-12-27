@@ -1005,7 +1005,7 @@ igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
 
 * Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
-* igras_cases2.csv is shared by all ports, too: 67 calls in the same form.
+* igras_cases2.csv is shared by all ports, too: 69 calls in the same form.
 findfile igras_cases2.csv
 local cases `"`r(fn)'"'
 mata:
@@ -1076,7 +1076,7 @@ void igras_cert_second(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==67
+assert `: word count `names''==69
 foreach name of local names {
 	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
 	if "`name'"=="all_missing" local opts : subinstr local opts "ival(v*) " ""

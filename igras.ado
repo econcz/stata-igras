@@ -594,11 +594,12 @@ real colvector _igras_even(real colvector v, real matrix M,
 // steps. Kept is y and not m, which can be larger by many orders. N: separate
 // blocks of missing cells, see _igras_parts(); in each of them the totals d
 // of the rows and of the columns agree. The gap of a line is compared with
-// its size: a small line must not be lost beside a large one. slack: what a
-// line may miss because its total or its known cells are rounded.
+// its size: a small line must not be lost beside a large one. whole: size of
+// the lines with their known cells; a line may miss 1e-6 of it, because its
+// total or its known cells are rounded.
 real colvector _igras_nonnegative(real colvector q, real colvector u,
 	real colvector sg, real colvector d, real matrix N,
-	real colvector slack, real scalar nr)
+	real colvector whole, real scalar nr)
 {
 	real matrix M, G
 	real colvector line, size, limit, y, terms, best, total, z, sums, g, e
@@ -608,7 +609,7 @@ real colvector _igras_nonnegative(real colvector q, real colvector u,
 	n = rows(d)
 	line = rowsum(abs(N)):>0
 	size = _igras_larger(abs(d),_igras_of(q,nr))
-	limit = _igras_larger(slack,1e-8*max(size))
+	limit = _igras_larger(1e-6*whole,1e-8*max(size))
 	y = terms = best = q
 	total = d
 	least = .
@@ -682,11 +683,14 @@ real colvector _igras_nonnegative(real colvector q, real colvector u,
 			"and acol() with the signs of the last earlier table; supply " +
 			"a cell that changed its sign")
 	}
-	// Rounding noise in cells that are zero: small beside the values that
-	// the cell has passed through and beside both of its lines.
+	// Rounding noise in cells that are zero: small beside both of their
+	// lines (with the known cells) and beside the start value of the cell or
+	// the values that it has passed through.
+	size = _igras_larger(whole,size)
 	lines = _igras_smaller(size[|1 \ nr|]#J(n-nr,1,1),
 		J(nr,1,1)#size[|nr+1 \ n|])
-	return(best:*(best:>_igras_smaller(1e-10*terms,1e-12*lines)))
+	return(best:*(best:>_igras_smaller(1e-12*lines,
+		_igras_larger(1e-10*terms,1e-6*q))))
 }
 
 // Missing cells of the older table with totals r and c. G is the last
@@ -756,7 +760,7 @@ void _igras_complete(struct _igras_old scalar old, real matrix unknown,
 	if (any(miss)) {
 		d = d - abs(d):*(N*(gap:/(rest+(rest:==0))))
 		old.Z = A + sg:*colshape(_igras_nonnegative(colshape(q,1),
-			colshape(old.u,1),colshape(sg,1),d:*!full,N,1e-6*size,nr),nc)
+			colshape(old.u,1),colshape(sg,1),d:*!full,N,size,nr),nc)
 	}
 }
 
