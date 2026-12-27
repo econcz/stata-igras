@@ -521,8 +521,9 @@ estimate +/- 1.96 standard errors for {cmd:level(95)}. They are not cut at
 zero.{p_end}
 {phang2}{c -} {bf:No standard error.} A cell held at a limit has none
 ({cmd:.}). Without earlier tables there are no standard errors at all; with
-fewer than three earlier updates a note says so. Structural zeros, fixed cells
-and exact totals have the standard error 0.{p_end}
+fewer than three earlier updates a note says so. Structural zeros, fixed cells,
+exact totals and all cells and sums that exact figures determine have the
+standard error 0.{p_end}
 {phang2}{c -} {bf:Two variance laws.} Step 4 takes its weights from {it:phi}
 |{it:y}|, the standard errors use {it:a} |{it:y}| + {it:b} |{it:y}|^2. More
 information never increases a standard error under {cmd:reports(gls)} if both
@@ -577,6 +578,11 @@ both weighted by the totals of the last earlier table.{p_end}
 mean size of the nonzero cells of {bf:f}. This limit matters only if the last
 earlier table predicts the older one almost without error; a note then says
 so.{p_end}
+{phang2}{c -} {bf:Older table without known cells.} If only the totals of the
+older table are known, {it:phi} comes from the latest update between two
+earlier tables. With only one earlier table it is unknown. Then subtotals with
+standard errors stop the call with an error, and so do subtotals or bounds that
+change cells if the totals are uncertain.{p_end}
 {phang2}{c -} {bf:Fit of the variance law.} The errors of each update are
 measured in units of the mean size of its nonzero cells. {it:rho_e} is the size
 of the updated cell in these units, and {it:h_e} is its leverage: the share of
@@ -584,9 +590,11 @@ its error variance that the true totals remove. The variance of an error is
 taken as {it:sigma}^2 [(1 - {it:kappa}) {it:rho_e} + {it:kappa} {it:rho_e}^2]
 (1 - {it:h_e}). For each {it:kappa} = 0, 0.05, 0.1, ..., 1, {it:sigma}^2 is the
 mean of the squared standardized errors. The {it:kappa} with the largest normal
-likelihood is used, and the smallest one if several are equally good. Then
-{it:a} is {it:sigma}^2 (1 - {it:kappa}) times the mean size of the nonzero
-cells of {bf:y}, and {it:b} is {it:sigma}^2 {it:kappa}.{p_end}
+likelihood is used, and the smallest one if several are equally good. This is a
+working likelihood: it treats the errors of the cells as independent, although
+the totals connect them. Then {it:a} is {it:sigma}^2 (1 - {it:kappa}) times the
+mean size of the nonzero cells of {bf:y}, and {it:b} is {it:sigma}^2
+{it:kappa}.{p_end}
 {phang2}{c -} {bf:Cells that do not count in this fit.} Cells that were
 completed in step 1 are left out, and so are cells that fill their row and
 their column almost alone (1 - {it:h_e} below 1e-8), because the totals
@@ -607,11 +615,17 @@ least 1e-4 |{it:y_e}| or 1% of its upper bound, whichever is smaller. For a
 negative cell, the lower bound takes the place of the upper one.{p_end}
 {phang2}{c -} {bf:Cells at a limit.} A cell counts as held at a limit if its
 distance from the limit is at most 1e-6 of its size.{p_end}
+{phang2}{c -} {bf:Bounds and exact figures.} Exact totals and subtotals can
+leave a cell only one value. If this value misses a bound by no more than the
+rounding of the totals (ten times the tolerance of GRAS), the cell is set to
+the bound; otherwise the call stops with an error.{p_end}
 {phang2}{c -} {bf:Stated standard errors.} They are 0 (exact) or between 1e-100
 and 1e100, because their squares are needed.{p_end}
 {phang2}{c -} {bf:Rounding.} Whether a very small number is only rounding noise
 is judged by the size of its own cell, row or column, not by the largest number
-of the table.{p_end}
+of the table. Errors that differ by many orders of size are kept apart in the
+calculation, so that very precise figures keep their weight. A standard error
+below about one millionth of its cell or total can be reported as 0.{p_end}
 
 {marker montecarlo}{...}
 {pstd}
@@ -629,20 +643,26 @@ during it, before any mean or difference was looked at.
 time: three earlier ones, the older one, in which 10% or 30% of the cells are
 missing, and the new one, which is to be estimated. They have 12 × 12 or 30 ×
 12 cells. About 15% of the cells are zero, and in half of the draws about 15%
-of the others are negative. Rows and columns grow by 5% on average, with
-differences between them that range from none to large. The cells change at
-random: in half of the draws with a variance proportional to the cell, as iGRAS
-assumes in steps 2 and 4, in the other half with heavier tails.{p_end}
+of the others are negative. From one table to the next every cell grows by 5%,
+times a random factor of its row and one of its column. The spread of these
+factors ranges from none to large, so that the mean growth is 5% to 12%. The
+cells also change at random: in half of the draws with a variance proportional
+to the cell, as iGRAS assumes in steps 2 and 4, in the other half with heavier
+tails.{p_end}
 {phang2}{c -} {bf:Reported figures.} The totals of the new table and the sums
 of 25% or 60% of its blocks of 3 × 3 cells (the subtotals) are reported with
-random errors. The stated standard errors of the totals are 0.2% or 2% (small
-errors) or 1% or 10% (large errors) of the sum of the absolute values of the
-cells, those of the subtotals 5%.{p_end}
+random errors. The size of a figure is the sum of the absolute values of its
+cells. The stated standard errors of the totals are 0.2% or 2% (small errors)
+or 1% or 10% (large errors) of the reported size, those of the subtotals 5%.
+The reported size contains the error, as if an office states the error in
+percent of its own figure; a figure that is too low therefore looks more
+precise than it is.{p_end}
 {phang2}{c -} {bf:Cases.} (1) The errors are as stated and small; (2) they are
 as stated and large; (3) the errors of all totals are 3 times larger than
-stated; (4) one total is 50% too high; (5) the errors of the subtotals are 3
-times larger than stated; (6) 30% of the subtotals are wrong by 50%; (7) the
-totals are exact. Cases 3 to 6 are the mean of small and large errors.{p_end}
+stated; (4) one total is too high by 50% of its size; (5) the errors of the
+subtotals are 3 times larger than stated; (6) 30% of the subtotals are too high
+or too low by 50% of their size; (7) the totals are exact. Cases 3 to 6 are the
+mean of small and large errors.{p_end}
 {phang2}{c -} {bf:Measure.} WAPE, the sum of the absolute errors of all cells
 in percent of the sum of the absolute true values. Lower is better.{p_end}
 {phang2}{c -} {bf:iGRAS 1.0 (CLSP-PI + pure GRAS).} Convex least squares
@@ -666,12 +686,19 @@ it can use them. iGRAS 1.0, generalized cross-entropy and MKRAS do not use
 subtotals, and MR-GRAS takes them as exact; these four methods need totals with
 equal sums and get them rescaled to their mean. The papers of the other methods
 do not say how to fill in missing cells, so these methods start from the older
-table completed by step 1 of iGRAS 2.0. GLS balancing and entropy with a
-learned weight also get the {it:phi} of step 2. Choices that were open for
-another method were made by a pilot in its favor. iGRAS runs with its defaults,
-with two exceptions: GRAS may use up to 20,000 sweeps, and the first stage of
-iGRAS 1.0 uses the solver CLARABEL, which gives the same tables as the default
-solver in much less time.{p_end}
+table completed by step 1 of iGRAS 2.0; the comparison with them is one of
+steps 2 to 4 only. GLS balancing and entropy with a learned weight also get the
+{it:phi} of step 2, but not the variances of the growth. Choices that were open
+for another method were made by a pilot in its favor. iGRAS runs with its
+defaults, with two exceptions: GRAS may use up to 20,000 sweeps, and the first
+stage of iGRAS 1.0 uses the solver CLARABEL, which gives the same tables as the
+default solver in much less time.{p_end}
+{phang2}{c -} {bf:What the design leaves out.} Zeros and signs stay the same,
+the earlier tables are complete and equally spaced, cells are missing at
+random, and the reporting errors are independent of each other. There are no
+overlapping subtotals, no bounds, no revisions that concern several figures at
+once, and no tables larger than 30 × 12 or with very many zeros. For such data
+the results say nothing.{p_end}
 
     {bf:Table 1. Mean WAPE in percent (lower is better)}
 
@@ -1166,7 +1193,8 @@ earlier tables, and a note for every fallback. It adds to {cmd:e()}:
        totals{p_end}
 {synopt:{cmd:e(rec_tau_col)}}standard deviation of the growth of the column
        totals{p_end}
-{synopt:{cmd:e(rec_phi)}}size of the update errors{p_end}
+{synopt:{cmd:e(rec_phi)}}size of the update errors, missing if it is
+       unknown{p_end}
 {synopt:{cmd:e(rec_a)}, {cmd:e(rec_b)}}variance law {it:a} |{it:x}| +
        {it:b} |{it:x}|^2 of a cell{p_end}
 {synopt:{cmd:e(rec_factor)}}number by which the stated variances of the
@@ -1275,11 +1303,13 @@ a number between these limits, because its square is needed.{p_end}
 {phang}
 {bf:subtotals with standard errors,} {bf:and subtotals or bounds together}
 {bf:with uncertain totals, need at} {bf:least one earlier table in}
-{bf:history(): without it the size of} {bf:the update errors is unknown}
+{bf:history(): without it the size of} {bf:the update errors is unknown} (198),
+{bf:... need a known older cell or one} {bf:more earlier table: ...}
 (198){p_end}
 {pmore}
-Without an earlier table the size of the update errors is unknown, so their
-weight against the other errors is, too. Give {cmd:history()}, or state the
+The size of the update errors is unknown, so their weight against the other
+errors is, too. It is learned from {cmd:history()}; if no cell of the older
+table is known, this takes two earlier tables. Give them, or state the
 subtotals (and totals) as exact.{p_end}
 
 {phang}
@@ -1381,10 +1411,19 @@ missing.{p_end}
 
 {phang}
 {bf:Note: the last earlier table} {bf:predicts the older table without}
-{bf:error: phi was set to its lower} {bf:limit}{p_end}
+{bf:error: phi was set to its lower} {bf:limit},
+{bf:Note: an earlier table predicts} {bf:the next one without error: phi}
+{bf:was set to its lower limit}{p_end}
 {pmore}
 There are no update errors to learn from, for example because one table was
 computed from the other.{p_end}
+
+{phang}
+{bf:Note: no known older cell and no} {bf:earlier update tells the size of}
+{bf:the update errors: phi is unknown}{p_end}
+{pmore}
+All cells of the older table are missing, and there is only one earlier table.
+Give a second one if you have it.{p_end}
 
 {phang}
 {bf:Note: the missing cells were} {bf:filled in by TMPinvi ...: no}
@@ -1430,9 +1469,9 @@ if the two grand totals disagree.{p_end}
 {phang2}{c -} {bf:Cells at a limit} have no standard error and no
 interval.{p_end}
 {phang2}{c -} {bf:Earlier tables} must be complete, have the same rows and
-columns and be equally spaced in time. If the last one predicts the older table
-exactly, {it:a} = {it:b} = 0, and the standard errors contain only the errors
-of the totals and subtotals.{p_end}
+columns and be equally spaced in time. If none of the earlier updates has an
+error, {it:a} = {it:b} = 0, and the standard errors contain only the errors of
+the totals and subtotals.{p_end}
 {phang2}{c -} {bf:Signs and zeros} are those of the older table and do not
 change.{p_end}
 {phang2}{c -} {bf:Small units.} The tolerance of GRAS is relative to at least
@@ -1446,8 +1485,8 @@ change.{p_end}
 Version 2.0.2 corrects errors that further tests of version 2.0.0 have found.
 The method and the options are the same, and calls that version 2.0.0 solved
 correctly return the same results up to rounding. The errors concerned rare
-tables, most of them with very small numbers beside very large ones. There is
-no version 2.0.1.
+tables, most of them with very small numbers beside very large ones or with
+very precise figures beside uncertain ones. There is no version 2.0.1.
 
 {p 8 10 2}
 - {bf:Very small numbers beside very} {bf:large ones.} Small known cells, small
@@ -1456,17 +1495,31 @@ noise: they were set to zero, or the call stopped with an error. Now every
 number is judged by the size of its own cell, row or column. For known cells
 this also concerns calls written for version 1.0.{p_end}
 {p 8 10 2}
+- {bf:Very precise figures.} If subtotals or totals with very small standard
+errors depended on each other, or if a bound lay beside such a subtotal, the
+weights could be wrong, or the call stopped although there was a solution. Step
+4 now keeps errors apart that differ by many orders of size.{p_end}
+{p 8 10 2}
+- {bf:Bounds and exact totals.} If a bound contradicted exact totals by less
+than about one millionth of the cell, the cell was moved to the bound, and the
+total was missed without a message. Now the call stops, unless the difference
+is only rounding.{p_end}
+{p 8 10 2}
 - {bf:Missing cells of the older table.} In rare cases the search for them
 stopped although there was a solution. A new algorithm finds it. Small rounding
 differences between the totals of the older table and separate groups of
-missing cells no longer stop the call.{p_end}
+missing cells no longer stop the call. If no cell of the older table is known,
+the size of the update errors comes from the update before; version 2.0.0 took
+the last update as almost free of errors, so that uncertain subtotals had
+hardly any weight.{p_end}
 {p 8 10 2}
 - {bf:Unknown totals.} If several totals have a very large standard error,
 their estimates no longer lose digits.{p_end}
 {p 8 10 2}
 - {bf:Standard errors.} A cell that fills its row and its column almost alone
-no longer counts for the variance law: its update error is only rounding
-noise.{p_end}
+no longer counts for the variance law: its update error is only rounding noise.
+If totals differ by many orders of size, small shares are no longer cut
+off.{p_end}
 {p 8 10 2}
 - {bf:Inputs.} A matrix in place of a vector of totals, empty totals and
 standard errors that cannot be squared give a clear message.{p_end}
