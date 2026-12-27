@@ -1005,7 +1005,7 @@ igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
 
 * Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
-* igras_cases2.csv is shared by all ports, too: 88 calls in the same form.
+* igras_cases2.csv is shared by all ports, too: 97 calls in the same form.
 findfile igras_cases2.csv
 local cases `"`r(fn)'"'
 mata:
@@ -1076,7 +1076,7 @@ void igras_cert_second(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==88
+assert `: word count `names''==97
 foreach name of local names {
 	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
 	if "`name'"=="all_missing" local opts : subinstr local opts "ival(v*) " ""
@@ -1103,6 +1103,14 @@ foreach small in -1000 -999.5 {
 		assert `warned'==(`small'==-1000)
 	}
 }
+* The warning names the line, here the first column.
+matrix S = (1e-20,2e-20)
+matrix R = (3e-20)
+matrix C = (4e-21,2.6e-20)
+quietly log using "`messages'", text replace name(messages)
+igras_balance S, brow(R) bcol(C)
+quietly log close messages
+assert strpos(fileread("`messages'"),"column 1 misses its target")>0
 * Fixed cells do not count in the tolerance of their row and column.
 matrix S = (1000000,3,4 \ -1000000,6,5 \ 5.5,7,8)
 matrix D = S'
@@ -1343,6 +1351,54 @@ igras_cert_says 0 "1 cell is at a limit" `cells' history(H) ///
 igras_cert_says 0 "2 cells are at a limit" `cells' history(H) ///
 	serow(1) secol(1) lowerbound(`open') ///
 	upperbound(9 . . . . . . . . . 31 . . . . .)
+* Three earlier updates are enough: then there is no note on their number.
+quietly mkmat v1-v4, matrix(HX)
+quietly igras full, `cells' history(HX HB H) serow(1) secol(1)
+assert e(rec_updates)==3 & strpos(`"`e(rec_notes)'"',"instead of 3")==0
+* A table of zeros has no errors to learn from.
+clear
+quietly set obs 2
+quietly generate double v1 = 0
+quietly generate double v2 = 0
+matrix T6 = J(1,2,0)
+matrix T7 = J(2,2,0)
+quietly igras full, brow(T6) bcol(T6) ival(v1-v2) history(T7)
+assert el(e(rec_info),1,colnumb(e(rec_info),"phi"))==0
+assert `"`e(rec_notes)'"'== ///
+	`""no earlier update can be judged: no standard errors""'
+* The first column is called column 1.
+quietly replace v1 = cond(_n==1,1,3)
+quietly replace v2 = cond(_n==1,2,4)
+quietly mkmat v1 v2, matrix(T7)
+matrix T6 = (3,3)
+matrix T8 = (-1,7)
+igras_cert_says 459 "column 1 cannot reach the total -1 with" ///
+	brow(T6) bcol(T8) ival(v1-v2) history(T7)
+* Grand totals of zero have no sign to compare.
+quietly replace v1 = cond(_n==1,3,1)
+quietly replace v2 = cond(_n==1,-1,2)
+quietly mkmat v1 v2, matrix(T7)
+matrix T6 = (1,-1)
+matrix T8 = (2,-2)
+local same the grand totals of the older table and of the new totals must have
+igras_cert_says 459 "`same' the same sign" ///
+	brow(T6) bcol(T8) ival(v1-v2) history(T7) serow(.1) secol(.1)
+quietly replace v2 = -3 in 2
+quietly mkmat v1 v2, matrix(T7)
+matrix T6 = (2,3)
+matrix T8 = (3,2)
+igras_cert_says 459 "`same' the same sign" ///
+	brow(T6) bcol(T8) ival(v1-v2) history(T7) serow(.1) secol(.1)
+* Totals that differ by less than the tolerance of GRAS are not rescaled.
+quietly replace v1 = cond(_n==1,.,3)
+quietly replace v2 = cond(_n==1,3,93)
+matrix T6 = (4,96)
+foreach gap in 5e-9 2e-8 {
+	matrix T8 = (4,96+`gap')
+	quietly igras full, brow(T6) bcol(T8) ival(v1-v2) conflict(rescale)
+	assert (strpos(`"`e(rec_notes)'"',"(rescaled to their mean)")>0)== ///
+		(`gap'>1e-8)
+}
 * Very precise information: rules that no saved case can hold.
 * A cell that exact totals determine can miss its limit only by rounding.
 * Then it is put there, and the total is missed by as much.
