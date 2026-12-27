@@ -1005,7 +1005,7 @@ igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
 
 * Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
-* igras_cases2.csv is shared by all ports, too: 69 calls in the same form.
+* igras_cases2.csv is shared by all ports, too: 88 calls in the same form.
 findfile igras_cases2.csv
 local cases `"`r(fn)'"'
 mata:
@@ -1076,7 +1076,7 @@ void igras_cert_second(string matrix saved, string scalar name)
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==69
+assert `: word count `names''==88
 foreach name of local names {
 	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
 	if "`name'"=="all_missing" local opts : subinstr local opts "ival(v*) " ""
@@ -1239,6 +1239,7 @@ foreach v of varlist v1-v4 {
 	quietly generate double p`v' = ///
 		cond(inlist(_n,1,3) & inlist("`v'","v1","v2"),.,`v')
 	quietly generate double k`v' = .001*`v'
+	quietly generate double q`v' = .001*p`v'
 }
 mata:
 y = st_data(.,"yv1 yv2 yv3 yv4")
@@ -1303,6 +1304,11 @@ foreach old in history "" {
 	matrix K = 1000*e(X)
 	assert mreldif(K,E)<1e-12
 }
+quietly igras full, brow(R) bcol(CR) ival(pv*) conflict(rescale)
+matrix E = e(X)
+quietly igras full, brow(RK) bcol(CK) ival(qv*) conflict(rescale)
+matrix K = 1000*e(X)
+assert mreldif(K,E)<1e-6
 * The balancing step ends at 1e-10, after at most 1000 sweeps, if nothing else
 * is said.
 matrix RB = B'
@@ -1337,6 +1343,40 @@ igras_cert_says 0 "1 cell is at a limit" `cells' history(H) ///
 igras_cert_says 0 "2 cells are at a limit" `cells' history(H) ///
 	serow(1) secol(1) lowerbound(`open') ///
 	upperbound(9 . . . . . . . . . 31 . . . . .)
+* Very precise information: rules that no saved case can hold.
+* A cell that exact totals determine can miss its limit only by rounding.
+* Then it is put there, and the total is missed by as much.
+clear
+quietly set obs 1
+quietly generate double v1 = 1
+matrix T1 = 1
+local cell brow(T1) bcol(T1) ival(v1) serow(0)
+quietly igras full, `cell' lowerbound(1.0000000005)
+assert reldif(el(e(X),1,1),1.0000000005)<1e-13
+igras_cert_says 459 ///
+	"no table meets the exact totals, exact subtotals and bounds" ///
+	`cell' lowerbound(1.0000005)
+* If no cell of the older table is known, the update before it tells the size
+* of the errors; without one it is unknown.
+clear
+quietly set obs 2
+quietly generate double v1 = .
+quietly generate double v2 = .
+matrix T2 = (20,20)
+matrix T3 = (8,12 \ 12,8)
+matrix T4 = J(2,2,10)
+matrix T5 = (1,0,0,0)
+local blind brow(T2) bcol(T2) ival(v1-v2) arow(T2) acol(T2)
+quietly igras full, `blind' history(T3 T4)
+assert reldif(el(e(rec_info),1,colnumb(e(rec_info),"phi")),.4)<1e-12
+quietly igras full, `blind' history(T3)
+assert el(e(rec_info),1,colnumb(e(rec_info),"phi"))>=.
+igras_cert_says 0 "phi is unknown" `blind' history(T3)
+igras_cert_says 198 "need a known older cell or one more earlier table" ///
+	`blind' history(T3) sub(T5) bsub(12) sesub(.1)
+igras_cert_says 0 ///
+	"an earlier table predicts the next one without error: phi was set to" ///
+	`blind' history(T3 T3)
 * A total that is lost in the rounding of much larger ones is named.
 clear
 matrix S = J(3,3,.001)
