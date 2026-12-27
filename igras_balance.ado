@@ -1,4 +1,4 @@
-*! version 2.0.2  27dec2026  I I Bolotov
+*! version 2.1.0  27dec2026  I I Bolotov
 program define igras_balance, rclass
 	version 16.0
 	/*
@@ -100,7 +100,7 @@ real rowvector _igras_boundary(real rowvector parts, real scalar tol,
 
 // Grow a FastTwoSum expansion for each row. Neither a fixed precision
 // accumulator nor subtraction after rounding the sum protects every gap.
-real colvector _igras_rowsum(real matrix a, | real scalar tol,
+real colvector _igras_rowsum1(real matrix a, | real scalar tol,
                              real colvector scale, real colvector ok)
 {
 	real colvector totals
@@ -162,10 +162,53 @@ real colvector _igras_rowsum(real matrix a, | real scalar tol,
 			if (abs(hi)==cutoff) {
 				boundary = _igras_boundary(sign(hi):*parts[1..n],tol,
 				                           scale[row])
-				ok[row] = _igras_rowsum(boundary)<=0
+				ok[row] = _igras_rowsum1(boundary)<=0
 			}
 		}
 	}
+	return(totals)
+}
+
+// Exact sums of the rows, correctly rounded. Two running corrections serve
+// all rows at once; what they may miss is at most off. A sum that rounds
+// alike at both ends is right, because rounding preserves the order. The few
+// other rows, missing sums and ties with the tolerance are summed one by one.
+real colvector _igras_rowsum(real matrix a, | real scalar tol,
+							 real colvector scale, real colvector ok)
+{
+	real colvector hi, low, rest, missed, b, s, z, e, f, off, totals, left,
+	               cutoff, some
+	real scalar j
+	hi = low = rest = missed = J(rows(a),1,0)
+	for (j=1; j<=cols(a); j++) {
+		b = a[.,j]
+		s = hi+b; z = s-hi
+		e = (hi-(s-z))+(b-z)
+		hi = s
+		s = low+e; z = s-low
+		f = (low-(s-z))+(e-z)
+		low = s
+		rest = rest+f
+		missed = missed+abs(f)
+	}
+	s = hi+low; z = s-hi
+	rest = ((hi-(s-z))+(low-z))+rest
+	// The first number is 2^-51.
+	off = 4.440892098500626e-16*(cols(a)*missed+abs(rest):*(missed:>0))
+	totals = s+(rest-off)
+	left = (totals:!=s+(rest+off)) :| (totals:>=.)
+	if (args()==4) {
+		cutoff = tol*scale
+		ok = abs(totals):<cutoff
+		left = left :| (abs(totals):==cutoff)
+	}
+	if (!any(left)) return(totals)
+	left = select(1::rows(a),left)
+	if (args()==4) {
+		totals[left] = _igras_rowsum1(a[left,.],tol,scale[left],some=.)
+		ok[left] = some
+	}
+	else totals[left] = _igras_rowsum1(a[left,.])
 	return(totals)
 }
 
