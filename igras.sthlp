@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.1.0  27dec2026}{...}
+{* *! version 2.1.0  28dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
@@ -128,8 +128,8 @@ also be used on its own for a matrix.
 {synopt :{opt confl:ict(error | rescale)}}What to do if all totals are exact
         but their two sums differ: stop with an error (default), or move
         both sums to their mean.{p_end}
-{synopt :{opt lev:el(#)}}Level of the intervals in percent; default
-        {cmd:level(95)} or as set by {helpb set level}.{p_end}
+{synopt :{opt lev:el(#)}}Level of the intervals in percent, between 0 and
+        100; default {cmd:level(95)} or as set by {helpb set level}.{p_end}
 {synopt :{opt doubt} or {opt doubt(# [#])}}The standard errors also cover the
         doubt whether a subtotal or the updated table is wrong where the two
         are far apart (version 2.1); the table does not change. {cmd:doubt}
@@ -528,9 +528,10 @@ way.{p_end}
 {phang2}{c -} {it:Subtotals that do not fit.} If {bf:d}' {bf:P} {bf:d} is
 larger than 3.84 {it:r}, with {bf:d} = {bf:c} - {bf:L} {bf:y} and {it:r}
 independent subtotals, the subtotals contradict the updated table more than all
-standard errors allow. A note then names the subtotal that is farthest from the
-table. It cannot tell whether a subtotal or a total is wrong, whether standard
-errors are too small, or whether the cells have really changed.{p_end}
+standard errors allow. A note then names the subtotal with the largest distance
+in standard errors, given all other subtotals. It cannot tell whether a
+subtotal or a total is wrong, whether standard errors are too small, or whether
+the cells have really changed.{p_end}
 
 {pstd}
 {ul:{bf:Standard errors and intervals}}
@@ -550,10 +551,10 @@ estimate +/- 1.96 standard errors for {cmd:level(95)}. The interval of a cell
 ends at zero or at a bound if it would cross it, because the sign of the cell
 is known. The intervals of totals and subtotals are not cut.{p_end}
 {phang2}{c -} {bf:No standard error.} A cell held at a limit has none
-({cmd:.}). Without earlier tables there are no standard errors at all; with
-fewer than three earlier updates a note says so. Structural zeros, fixed cells,
-exact totals and all cells and sums that exact figures determine have the
-standard error 0.{p_end}
+({cmd:.}). Without earlier tables, or if no earlier update can be judged, there
+are no standard errors at all; with fewer than three earlier updates a note
+says so. Structural zeros, fixed cells, exact totals and all cells and sums
+that exact figures determine have the standard error 0.{p_end}
 {phang2}{c -} {bf:Two variance laws.} Step 4 takes its weights from {it:phi}
 |{it:y}|, the standard errors use {it:a} |{it:y}| + {it:b} |{it:y}|^2. More
 information never increases a standard error under {cmd:reports(gls)} if both
@@ -574,13 +575,39 @@ subtotal: both figures are as good as their standard errors say; the report is
 wrong; the updated table is wrong there, because the cells have really changed.
 A wrong figure has one more error with the variance 99 ({it:v} + {it:u}^2),
 where {it:v} is the variance of the updated sum in step 4 and {it:u}^2 the
-variance of the report. The prior probability is 0.02 for a wrong report and
-0.02 for a wrong sum of the table, as in a model of Taplin and Raftery (1994).
-You can set other values, for example if your reports are wrong more
-often.{p_end}
+variance of the report; a distance of ten standard errors between the two
+figures is then a usual one. The prior probability is 0.02 for a wrong report
+and 0.02 for a wrong sum of the table, as in a model of Taplin and Raftery
+(1994). You can set other values, for example if your reports are wrong more
+often. A report and its sum of the table are never taken as wrong at the same
+time; the stated values are the probabilities before this case is left
+out.{p_end}
+{phang2}{c -} {bf:Gross errors.} If the two figures are more than ten standard
+errors apart, the possible error of the wrong one is as large as their
+distance. A subtotal in a wrong unit can still affect the assessment of other
+reports of the same sum.{p_end}
+{phang2}{c -} {bf:Subtotals that say little.} If the standard error of a report
+is more than ten times that of the updated sum, the report can hardly show that
+the table is wrong. The prior odds of a wrong sum of the table are then
+smaller, and a subtotal that says almost nothing changes almost nothing. If
+such a subtotal is far from the table, it is more probably the wrong one of the
+two figures. A table also counts as that precise if the earlier tables hardly
+changed.{p_end}
 {phang2}{c -} {bf:All subtotals together.} The explanations of all sums are
-judged together. Two reports of one sum can therefore support each
-other.{p_end}
+judged together. Two reports of one sum can therefore support each other. Sums
+that exact totals and exact subtotals tie together count as one sum. At most 10
+reports of one sum are allowed.{p_end}
+{phang2}{c -} {bf:A gross error beside other reports} {bf:of the same sum.} If
+a report has a gross error, its sum of the table counts as right, because the
+two are never taken as wrong at the same time. Other reports of this sum that
+are far from the table are then called wrong, too, even if they agree with each
+other. Correct or leave out the report with the gross error, and repeat the
+call.{p_end}
+{phang2}{c -} {bf:Many subtotals.} Up to 1,594,323 combinations of explanations
+are all calculated; 13 sums with one report each have as many. Of more
+combinations the most probable ones are searched for. If they do not hold
+practically all of the probability, a note says that the probabilities are
+approximate. Such calls can take a minute or longer.{p_end}
 {phang2}{c -} {bf:The table does not change.} It stays that of {cmd:reports()}.
 The new variance of a cell or a sum is the variance of the average of all
 explanations plus the squared distance of this average from the table.{p_end}
@@ -728,15 +755,34 @@ note names the subtotal with the largest |({bf:P} {bf:d})_m| / sqrt({it:p_m}):
 its distance, in standard errors, from what the updated table and the other
 subtotals say about it. If {it:phi} is unknown, there is no such note.{p_end}
 {phang2}{c -} {bf:Doubt.} Subtotals with standard errors that add up the same
-cells are reports of one sum. {it:u}^2 is then the harmonic mean of their
-variances, and at most 10 such reports are possible. A report and the sum of
-the table are not taken as wrong at the same time. If the exact figures
-determine a sum, only its reports can be wrong. Up to 4,096 combinations of
-explanations are all added up. If there are more, sums that hardly influence
-each other are treated in separate groups, and combinations with a very small
-probability are left out.{p_end}
-{phang2}{c -} {bf:Stated standard errors.} They are 0 (exact) or between 1e-100
-and 1e100, because their squares are needed.{p_end}
+cells, or sums that the exact figures tie together, are reports of one sum.
+{it:u}^2 is then the harmonic mean of their variances, and at most 10 such
+reports are possible. A report and the sum of the table are not taken as wrong
+at the same time. If the exact figures determine a sum, only its reports can be
+wrong. If the squared distance {it:d_m}^2 of a report from the updated sum is
+larger than 100 ({it:v} + {it:u_m}^2), the excess is added to the variance of
+its additional error; for the sum of the table, the largest excess of its
+reports counts. If {it:u}^2 is larger than 100 {it:v}, the prior odds of a
+wrong sum of the table are multiplied by (100 {it:v} / {it:u}^2)^2. A standard
+error counts in this calculation as at least one millionth of the standard
+error of the updated sum and one millionth of the distance.{p_end}
+{phang2}{c -} {bf:Combinations of explanations.} Up to 1,594,323 combinations
+are all weighed. If there are more than 177,147, the averages usually include
+at most the 177,147 most probable ones. Combinations with less than about 2e-9
+of the largest probability are then left out. Ties at the largest probability
+are kept, even if they exceed the limit. If there are more than 1,594,323
+combinations and at most 50 figures can be wrong, a search starts from the
+combination without a wrong figure and follows good combinations, again up to
+1,594,323 of them. If more than 50 figures can be wrong, or if the search loses
+more than 0.001 of the probability, the sums are divided into groups with at
+most 1,594,323 combinations each. Sums that influence each other stay in one
+group if there is room. A note says that the probabilities are approximate if
+more than 0.001 is still lost or if sums of different groups influence each
+other.{p_end}
+{phang2}{c -} {bf:Units and stated standard errors.} Give the table, the
+totals, the subtotals and their standard errors in the same unit. A standard
+error is 0 (exact) or between 1e-100 and 1e100, because its square is needed.
+The absolute value of a reported subtotal cannot exceed 1e200.{p_end}
 {phang2}{c -} {bf:Rounding.} Whether a very small number is only rounding noise
 is judged by the size of its own cell, row or column, not by the largest number
 of the table. Errors that differ by many orders of size are kept apart in the
@@ -1416,17 +1462,18 @@ uncertain, give their standard errors ({cmd:serow()}, {cmd:secol()}) or use
 {bf:... must hold # numbers without} {bf:missing values} (198),
 {bf:...: the matrix ... must have one} {bf:row or one column} (198),
 {bf:... must not be negative} (198), {bf:... must be 0 or between 1e-100}
-{bf:and 1e+100} (198), {bf:ival() holds # x # cells, but the}
-{bf:totals are those of a # x # table} (503),
-{bf:history(): ... must be a complete} {bf:# x # matrix} (503),
+{bf:and 1e+100} (198), {bf:bsub() must be between -1e+200 and 1e+200} (198),
+{bf:ival() holds # x # cells, but the} {bf:totals are those of a # x # table}
+(503), {bf:history(): ... must be a complete} {bf:# x # matrix} (503),
 {bf:sub() must hold 0 and 1, with one} {bf:row per subtotal and one column}
 {bf:per cell (# x #)} (503), {bf:subtotals need bsub() (values) and}
 {bf:sub() (cells)} (198), {bf:reports() must be huber, gls or}
 {bf:bounded, conflict() must be error} {bf:or rescale} (198),
 {bf:doubt() must hold one or two} {bf:numbers from 0 to 0.5} (198){p_end}
 {pmore}
-An option with a wrong size or invalid values. A standard error is 0 (exact) or
-a number between these limits, because its square is needed.{p_end}
+Check the size and values of the option. A standard error is 0 (exact) or
+between 1e-100 and 1e+100, because its square is needed. The absolute value of
+a subtotal cannot exceed 1e+200.{p_end}
 
 {phang}
 {bf:subtotals with standard errors,} {bf:and subtotals or bounds together}
@@ -1521,8 +1568,18 @@ first stage of version 1.0 is not called.{p_end}
 More than 1,000 rounds. Use {cmd:reports(gls)} and check the subtotals.{p_end}
 
 {phang}
-{bf:doubt: more than 10 subtotals} {bf:report the same sum of cells}
-(198){p_end}
+{bf:subtotal # is too far from the} {bf:table to be used: check its value}
+{bf:and its unit} (459), {bf:doubt: subtotal # is too far from}
+{bf:the table, check its value and its} {bf:unit} (459),
+{bf:doubt: the standard error of} {bf:subtotal # is too large for the}
+{bf:table, check its value and its} {bf:unit} (459){p_end}
+{pmore}
+The distance or the standard error is too large for the calculation. Check that
+the subtotal and its standard error are in the same unit as the table.{p_end}
+
+{phang}
+{bf:doubt: more than 10 subtotals} {bf:report the same sum of cells, or}
+{bf:sums that exact totals and} {bf:subtotals tie together} (198){p_end}
 {pmore}
 The number of explanations doubles with every further report of the same sum.
 Combine some of these reports into one before the call.{p_end}
@@ -1592,6 +1649,14 @@ should look at these figures.{p_end}
 {cmd:doubt} judges only subtotals with a standard error. Totals and exact
 subtotals are taken as right.{p_end}
 
+{phang}
+{bf:Note: doubt: too many subtotals} {bf:depend on each other to add up all}
+{bf:patterns of wrong figures, the} {bf:probabilities are approximate}{p_end}
+{pmore}
+Only the most probable combinations of wrong figures were used. {cmd:p_report},
+{cmd:p_table} and the standard errors are approximate; the table is not
+affected.{p_end}
+
 {marker limitations}{...}
 {title:Limitations}
 
@@ -1658,7 +1723,8 @@ change.{p_end}
 Version 2.1.0 adds two options for subtotals that may be wrong. The default
 settings are the same: calls without the new options return the same tables and
 the same standard errors as version 2.0.2. Only some intervals are shorter,
-because they now end at zero or at a bound.
+because they now end at zero or at a bound, and an error with very precise
+subtotals that contradict each other is corrected.
 
 {p 8 10 2}
 - {bf:Doubtful subtotals} ({cmd:doubt}). If a subtotal and the updated table
@@ -1672,11 +1738,26 @@ subtotals limits the pull of a subtotal that is more precise than the updated
 table more strictly than {cmd:reports(huber)}.{p_end}
 {p 8 10 2}
 - {bf:A new note.} If the subtotals contradict the updated table more than all
-standard errors allow, a note names the subtotal that is farthest from
-it.{p_end}
+standard errors allow, a note names the subtotal with the largest distance in
+standard errors, given all others.{p_end}
 {p 8 10 2}
 - {bf:Intervals.} The interval of a cell no longer crosses zero or a bound,
 because the sign of the cell is known. The standard errors are the same.{p_end}
+{p 8 10 2}
+- {bf:Very precise subtotals.} If subtotals with very small standard errors
+contradict each other, their large forces hold each other. The rounding of
+these numbers moved the table, or the call stopped because the weights did not
+settle. Both are corrected.{p_end}
+{p 8 10 2}
+- {bf:Units and exact sums.} With {cmd:reports(huber)} a subtotal in a wrong
+unit could give a misleading message about the exact totals. The call now names
+the subtotal if its distance or standard error is too large for the
+calculation. The absolute value of a subtotal cannot exceed 1e+200. Exact
+subtotals of very different sizes keep their values and have zero standard
+errors.{p_end}
+{p 8 10 2}
+- {bf:Level.} {cmd:level()} takes every value between 0 and 100, before only 10
+to 99.99.{p_end}
 {p 8 10 2}
 - {bf:Speed.} The exact sums of the balancing are calculated for all rows at
 once. The results are the same; large tables need less time.{p_end}

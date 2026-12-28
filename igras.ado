@@ -1,4 +1,4 @@
-*! version 2.1.0  27dec2026  I I Bolotov
+*! version 2.1.0  28dec2026  I I Bolotov
 program define igras, eclass byable(recall)
 	version 16.0
 	/*
@@ -23,7 +23,7 @@ program define igras, eclass byable(recall)
 		and e(rec_*).
 
 		Author: Ilya Bolotov, MBA, Ph.D.
-		Date: 27 December 2026
+		Date: 28 December 2026
 	*/
 	tempname seed fit info
 	// noimpute and ival() always ask for an estimation, even if the margins
