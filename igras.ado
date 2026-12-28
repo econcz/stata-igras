@@ -101,7 +101,7 @@ program define _igras_estimate, eclass
 		i(string) j(string) Slackvars(string) Z(name) SYMmetric   ///
 		noIMPute AROW(string) ACOL(string) SEROW(string) SECOL(string)   ///
 		BSUB(string) SESUB(string) SUB(name) HISTory(namelist)           ///
-		REPORTs(string) CONFLict(string) LEVel(cilevel) DOUBT             ///
+		REPORTs(string) CONFLict(string) LEVel(string) DOUBT              ///
 		DOUBTs(string) *]
 	if (`"`i'"'!="" & real(`"`i'"')!=1) | (`"`j'"'!="" & real(`"`j'"')!=1) ///
 		| "`slackvars'`z'`symmetric'"!="" {
@@ -121,6 +121,12 @@ program define _igras_estimate, eclass
 		!inlist(`"`conflict'"',"error","rescale") {
 		di as err "reports() must be huber, gls or bounded, conflict() " ///
 			"must be error or rescale"
+		exit 198
+	}
+	// Every level between 0 and 100 counts, not only those of cilevel.
+	if `"`level'"'=="" local level = c(level)
+	if !(real(`"`level'"')>0 & real(`"`level'"')<100) {
+		di as err "level() must be a number between 0 and 100"
 		exit 198
 	}
 	// doubt and doubt(numbers) are one option for the user.
@@ -424,7 +430,7 @@ struct _igras_total {
 struct _igras_source {
 	real scalar kind, nr
 	real colvector w, o, u, D, size, cell, line, group
-	real matrix P, J, rest, R, Q, V, G, H
+	real matrix P, J, rest, R, Q, V, G, H, N
 }
 
 // Errors of the balanced table as sums of independent ones of variance 1: u
@@ -433,10 +439,11 @@ struct _igras_source {
 // written as x + B'm, where x is 0 in the cells of the tree. N: connected
 // parts of the table, last: their least precise lines, side: their signs in
 // N, size: size of the errors that an entry of such a column brings, free:
-// cells that can move, number: number of the errors.
+// cells that can move, number: number of the errors, miss: what the table
+// misses of its totals.
 struct _igras_noise {
 	real scalar nr, number
-	real colvector w, root, last, side, size, free
+	real colvector w, root, last, side, size, free, miss
 	real matrix P, H, rest, N, tree
 }
 
@@ -449,18 +456,22 @@ struct _igras_settled {
 }
 
 // Result of _igras_pulled(): sums without what the conditions carry, change
-// of the errors, and what the conditions lose of their own forces.
+// of the errors, and what the conditions lose of their own forces (with the
+// forces f: all changes together, and the shares times f).
 struct _igras_pull {
 	real matrix a, e, share
 }
 
 // Problem of step 4: balanced table y, subtotals b (standard errors s, cells
-// L, as sums A), limits, their tolerances. gap: what the subtotals miss, most:
-// their sizes, use: subtotals that exact information does not determine, limit:
-// distance in standard errors from which on their pull is constant.
+// L, as sums A), limits, their tolerances. lines: variances of the totals, gap:
+// what the subtotals miss, size: size of the values in it, rough: their
+// rounding, most: sizes of the subtotals, use: those that exact information
+// does not determine, absurd: those that would move the table absurdly far,
+// limit: distance in standard errors from which on their pull is constant.
 struct _igras_problem {
 	struct _igras_noise scalar noise
-	real colvector y, b, s, lo, hi, tol, slack, gap, most, use, limit
+	real colvector y, b, s, lo, hi, tol, slack, lines, size, gap, rough, most
+	real colvector use, absurd, limit
 	real matrix L, A
 }
 
@@ -491,17 +502,18 @@ struct _igras_some {
 }
 
 // Flags of the figures and states of the sums, see _igras_model(). reports,
-// tables: number of the flags of both kinds, v, odds, M: see the option doubt
+// tables: number of the flags of both kinds, odds, C, X: see the option doubt
 // below. flags, states: flags of a sum and its states (one per row), size,
 // start: number of states of a sum and place of the first one but one in the
-// list of all states, whose sums and numbers are of and no. effect: change of
-// the sums by the errors of the flags, rest: variances of the sums if all
-// figures are right, at: subtotal of a flag, same: sum that a subtotal reports,
-// more: additional standard error of a wrong figure.
+// list of all states, whose sums and numbers are of and no. at: subtotal of a
+// flag, same: sum that a subtotal reports, more, jump: additional standard
+// errors of a wrong report and of a wrong value of the table. The others are
+// only set by _igras_rough().
 struct _igras_flags {
 	real scalar reports, tables
-	real colvector v, odds, size, start, of, no, rest, at, coef, more, same
-	real matrix M, X, member, effect
+	real colvector odds, size, start, of, no, at, coef, more, jump, same
+	real colvector v, rest
+	real matrix C, X, M, R, member, effect
 	pointer(real matrix) colvector flags, states
 }
 
@@ -525,13 +537,62 @@ struct _igras_found {
 	real matrix pairs, ends
 }
 
+// Tree of the patterns, see _igras_patterns(): a level for each of the n flags
+// (odds: their log odds). way: for every flag a matrix with a row for every
+// node. It holds the node to which the way without the flag leads, and the one
+// with it, or 0 if no pattern takes this way. V: vectors at the root (m rows),
+// N: covariance matrices of the units.
+struct _igras_branches {
+	real scalar n, m
+	real colvector odds
+	pointer(real matrix) rowvector way, N
+	pointer(real matrix) colvector V
+}
+
+// A flag that is set in some nodes: its errors a in the vectors, d, and what
+// it leaves of the vectors, see _igras_set().
+struct _igras_flag {
+	real colvector d
+	real matrix a
+	pointer(real matrix) colvector V
+}
+
+// Averages over the patterns behind some nodes, a row for every node: log
+// weight l, probabilities p of the f later flags, their errors M in the vectors
+// h and units (first all of the first flag), and A: products of their gains
+// for all matrices N (which run fastest), flag by flag.
+struct _igras_level {
+	real colvector l
+	real matrix p, M, A
+}
+
+// Patterns that have been weighed, see _igras_probable(): numbers no, log
+// weights logs, done: all near ones were weighed, too, peak: none of them is
+// better. key, place: table to find them, see _igras_find(). size, bits, unit:
+// states and flags of the sums, and what a state adds to the number, near:
+// near states of the states of a sum, of: sum that a near pattern changes.
+struct _igras_weighed {
+	real colvector no, logs, done, peak, key, place, size, bits, unit, of
+	pointer(real matrix) colvector near
+}
+
+// Averages over the patterns, see _igras_weigh() and _igras_average().
+struct _igras_mean {
+	real scalar lost, near
+	real colvector p, a
+	real matrix T, more
+	pointer(real matrix) rowvector A
+}
+
 // Result of the option doubt: probabilities that a report or the value of the
-// table is wrong, reports b and standard errors s that lead to the mean x of
-// all patterns, gain K. row, coef, R, O, A: what the errors of the flags do,
-// see _igras_average() and _igras_spread().
+// table is wrong, mean x of all patterns, and the standard errors s of the
+// subtotals that belong to it, gain K. row, coef, T, A: what the errors of the
+// flags do, see _igras_weigh() and _igras_spread(). near: the averages are only
+// approximate.
 struct _igras_doubts {
-	real colvector report, table, b, s, x, row, coef
-	real matrix K, R, O
+	real scalar near
+	real colvector report, table, s, x, row, coef
+	real matrix K, T
 	pointer(real matrix) rowvector A
 }
 
@@ -1235,6 +1296,9 @@ struct _igras_source scalar _igras_covariance(real colvector w,
 	p.nr = nr
 	p.w = w
 	p.P = _igras_pinv(_igras_gram(w,nr),1e-10)
+	// Entries between different parts of the table are zero by construction.
+	p.N = _igras_parts(colshape(w:>0,rows(p.P)-nr))
+	if (cols(p.N)>1) p.P = p.P:*(p.N*p.N':!=0)
 	gain = t.gain
 	p.J = p.P*gain
 	p.rest = t.rest
@@ -1389,9 +1453,9 @@ real matrix _igras_tree(real matrix w, real colvector roots)
 }
 
 // Errors of the balanced table as independent ones. p: source of the totals,
-// om: variances of the update.
+// om: variances of the update, miss: what the table misses of its totals.
 struct _igras_noise scalar _igras_independent(struct _igras_source scalar p,
-	real colvector om)
+	real colvector om, real colvector miss)
 {
 	struct _igras_noise scalar e
 	real matrix w
@@ -1403,11 +1467,12 @@ struct _igras_noise scalar _igras_independent(struct _igras_source scalar p,
 	e.H = p.H
 	e.rest = p.rest
 	e.root = sqrt(om)
+	e.miss = miss
 	e.number = rows(e.w) + cols(e.H)
 	// The totals of a part depend on each other: its least precise line
 	// follows from the others, so that small errors stay apart.
 	w = colshape(e.w,rows(e.P)-e.nr)
-	e.N = _igras_parts(w:>0)
+	e.N = p.N
 	line = rowsum(e.H:*e.H) + rowsum((e.rest*_igras_gram(om,e.nr)):*e.rest)
 	e.last = e.side = J(cols(e.N),1,.)
 	for (k=1; k<=cols(e.N); k++) {
@@ -1437,6 +1502,17 @@ real matrix _igras_into(struct _igras_noise scalar e, real matrix x)
 		m[e.tree[k,1],.] = x[e.tree[k,3],.] - m[e.tree[k,2],.]
 	}
 	return((x-_igras_back(m,e.nr)):*(e.w:>0) \ m)
+}
+
+// Rounding of the values of these sums, whose terms have this size. What the
+// table misses of its totals belongs to it, because sums that the totals tie
+// together differ by that much without reason.
+real colvector _igras_rounding(struct _igras_noise scalar e, real matrix a,
+	real colvector size)
+{
+	if (!cols(a)) return(J(0,1,0))
+	return(1e-13*size +
+		abs(a[|rows(e.w)+1,1 \ rows(e.size),cols(a)|])'*e.miss)
 }
 
 // What these sums have of the errors (u \ t).
@@ -1494,8 +1570,8 @@ struct _igras_settled scalar _igras_settle(struct _igras_noise scalar e,
 	real matrix a, real colvector s)
 {
 	struct _igras_settled scalar W
-	real matrix whole, A, E, O
-	real colvector v, q, y, g, d
+	real matrix whole, A, E, O, D, Z
+	real colvector v, q, y, g, d, take
 	real rowvector top, f
 	real scalar n, k, i, j, unit
 	n = rows(a)
@@ -1538,10 +1614,23 @@ struct _igras_settled scalar _igras_settle(struct _igras_noise scalar e,
 		// Exact conditions that depend on each other: contradictions are only
 		// rounding and are averaged.
 		d = sqrt(colsum(_igras_all(e,s,whole):^2))'
-		A = A[|n+1,1 \ n+k,cols(A)|]:*d
+		D = A[|n+1,1 \ n+k,cols(A)|]
+		// The projection removes every multiple of a column of D. Take out
+		// large multiples first, so that a small exact sum keeps its digits.
+		for (j=1; j<=cols(D); j++) {
+			i = _igras_first(abs(D[.,j]):*d)
+			v = D[.,j]/D[i,j]
+			Z = W.Y - v*W.Y[i,.]
+			take = _igras_which((colmax(abs(Z):*d):<.5*colmax(abs(W.Y):*d))')
+			if (rows(take)) W.Y[.,take] = Z[.,take]
+			if (j<cols(D)) {
+				D[.,j+1..cols(D)] = D[.,j+1..cols(D)] - v*D[i,j+1..cols(D)]
+			}
+		}
+		// As for Q above, start at the last column and orthogonalize twice.
 		O = J(k,0,0)
-		for (j=1; j<=cols(A); j++) {
-			q = A[.,j]
+		for (j=cols(D); j>=1; j--) {
+			q = D[.,j]:*d
 			for (i=1; i<=2; i++) q = q - O*(O'*q)
 			O = O,q/sqrt(sum(q:*q))
 		}
@@ -1551,37 +1640,77 @@ struct _igras_settled scalar _igras_settle(struct _igras_noise scalar e,
 }
 
 // Forces of 1 that pull at the sums a of cells. First what the conditions
-// leave of the sums, then the conditions give way by their own errors.
+// leave of the sums, then the conditions give way by their own errors. With
+// forces f, the sums are added up in between, the largest force first: forces
+// that hold each other must leave nothing, because the forces of precise
+// subtotals are so large that their rounding alone would move the table.
 struct _igras_pull scalar _igras_pulled(struct _igras_noise scalar e,
-	struct _igras_settled scalar W, real matrix a)
+	struct _igras_settled scalar W, real matrix a, | real colvector f)
 {
-	struct _igras_pull scalar r
-	real matrix R, f, g, on, loss, part
+	struct _igras_pull scalar r, all
+	real matrix R, g, on, part
+	real colvector v, turn
 	real scalar j, n
 	r.a = a \ J(rows(W.Y),cols(a),0)
 	n = rows(W.row)
 	if (n) {
 		R = W.S[W.row,.]
-		f = r.a[W.row,.]
+		g = r.a[W.row,.]
 		for (j=1; j<=n; j++) {
-			f[j,.] = f[j,.]/R[j,j]
+			g[j,.] = g[j,.]/R[j,j]
 			if (j==n) break
 			on = (j+1,1 \ n,cols(a))
-			part = R[|j+1,j \ n,j|]*f[j,.]
-			f[|on|] = _igras_trim(f[|on|]-part,abs(f[|on|])+abs(part),1e-10)
+			part = R[|j+1,j \ n,j|]*g[j,.]
+			g[|on|] = _igras_trim(g[|on|]-part,abs(g[|on|])+abs(part),1e-10)
 		}
-		r.a = _igras_trim(r.a-W.S*f,abs(r.a)+abs(W.S)*abs(f),1e-10)
+		r.a = _igras_trim(r.a-W.S*g,abs(r.a)+abs(W.S)*abs(g),1e-10)
 		r.a[W.row,.] = J(n,cols(a),0)
 	}
+	_igras_give(e,W,r)
+	if (args()<4) return(r)
+	all.a = J(rows(r.a),1,0)
+	turn = order((-abs(f),(1::rows(f))),(1,2))
+	for (j=1; j<=rows(f); j++) {
+		v = r.a[.,turn[j]]*f[turn[j]]
+		all.a = _igras_trim(all.a+v,abs(all.a)+abs(v),1e-12)
+	}
+	_igras_give(e,W,all)
+	all.share = r.share:*f'
+	return(all)
+}
+
+// How the conditions give way to the sums r.a that they leave.
+void _igras_give(struct _igras_noise scalar e, struct _igras_settled scalar W,
+	struct _igras_pull scalar r)
+{
+	real matrix g, loss
 	r.e = _igras_all(e,W.s,r.a)
 	g = W.Q'*r.e
 	r.e = r.e - W.Q*g
-	r.share = J(0,cols(a),0)
+	r.share = J(0,cols(r.a),0)
 	if (rows(W.Y)) {
-		loss = r.a[|rows(a)+1,1 \ rows(r.a),cols(a)|]
+		loss = r.a[|rows(r.a)-rows(W.Y)+1,1 \ rows(r.a),cols(r.a)|]
 		r.share = _igras_trim(W.Y*g-loss,abs(W.Y)*abs(g)+abs(loss),1e-12)
 	}
-	return(r)
+}
+
+// Sums of the rows of v, the largest numbers first: numbers that cancel leave
+// nothing, so that the small ones after them count.
+real colvector _igras_added(real matrix v)
+{
+	real matrix x
+	real colvector all, turn
+	real scalar i, j
+	x = v
+	turn = 1::cols(v)
+	for (i=1; i<=rows(v); i++) {
+		x[i,.] = v[i,order((-abs(v[i,.])',turn),(1,2))']
+	}
+	all = J(rows(v),1,0)
+	for (j=1; j<=cols(v); j++) {
+		all = _igras_trim(all+x[.,j],abs(all)+abs(x[.,j]),1e-12)
+	}
+	return(all)
 }
 
 // W with one more condition, for which r is the result of _igras_pulled().
@@ -1606,47 +1735,117 @@ real colvector _igras_limits(struct _igras_problem scalar q,
 // Exact subtotals that the table x misses.
 real colvector _igras_missed(struct _igras_problem scalar q, real colvector x)
 {
-	return(_igras_which((q.s:==0) :& (abs(q.b-q.L*x):>1e-6*q.most)))
+	real colvector gap
+	gap = abs(q.b-q.L*x)
+	return(_igras_which((q.s:==0) :& (gap:<.) :& (gap:>1e-6*q.most)))
 }
 
-// Table x and forces from all conditions W: the subtotals near (standard
-// errors v) and the cells held; f: forces of the subtotals pulls.
-void _igras_state(struct _igras_problem scalar q, real colvector v,
-	real colvector near, real colvector pulls, real colvector f,
-	real colvector held, real colvector side, real matrix cells,
-	struct _igras_settled scalar W, real colvector x, real colvector force)
+// Stops with this message. But an absurd subtotal that is not far leaves no
+// digits for all the others.
+void _igras_fail(struct _igras_problem scalar q, real colvector far,
+	string scalar message)
+{
+	real colvector p
+	p = _igras_which(q.absurd :& (far:==0))
+	if (rows(p)) {
+		_igras_stop(459,sprintf("subtotal %g is too far from the table to be " +
+			"used: check its value and its unit",p[1]))
+	}
+	_igras_stop(459,message)
+}
+
+// Table x and forces from all conditions W: the subtotals near and the cells
+// held; f: forces of the subtotals pulls. parts: forces that hold the gaps, and
+// what every far subtotal adds to them.
+void _igras_state(struct _igras_problem scalar q, real colvector near,
+	real colvector pulls, real colvector f, real colvector held,
+	real colvector side, real matrix cells, struct _igras_settled scalar W,
+	real colvector x, real colvector force, real matrix parts)
 {
 	struct _igras_pull scalar r
-	real colvector h, e
-	W = _igras_settle(q.noise,(q.A[.,near],cells),v[near,1])
-	h = W.Y'*(q.gap[near,1] \ (_igras_limits(q,held,side)-q.y[held,1]))
+	real colvector goal, rough, h, e, scale, both
+	goal = _igras_limits(q,held,side)
+	rough = q.rough[near,1] \
+		_igras_rounding(q.noise,cells,abs(goal)+abs(q.y[held,1]))
+	scale = abs(W.Y)'*rough
+	h = _igras_trim(W.Y'*(q.gap[near,1] \ (goal-q.y[held,1])),scale,1)
+	// When both products overflow, trim as for Inf <= Inf in R.
+	both = _igras_which((h:>=.) :& (scale:>=.))
+	if (rows(both)) h[both,1] = J(rows(both),1,0)
 	e = W.Q*h
-	force = W.Y*h
+	parts = W.Y*h
 	if (rows(pulls)) {
-		r = _igras_pulled(q.noise,W,q.A[.,pulls])
-		e = e + r.e*f
-		force = force - r.share*f
+		r = _igras_pulled(q.noise,W,q.A[.,pulls],f)
+		e = e + r.e
+		parts = parts,-r.share
 	}
 	x = q.y + _igras_out(q.noise,e)
+	force = _igras_added(parts)
+}
+
+// Lets the cell j of those at a limit go (nu: their forces).
+void _igras_leave(real scalar j, real colvector held, real colvector side,
+	real colvector nu, real matrix cells)
+{
+	real colvector keep
+	keep = _igras_which((1::rows(held)):!=j)
+	held = held[keep,1]
+	side = side[keep,1]
+	nu = nu[keep,1]
+	cells = cells[.,keep]
+}
+
+// Calculates W, the table x and the forces anew. A cell that is pulled away
+// from its limit is let go. v: standard errors of the subtotals.
+void _igras_again(struct _igras_problem scalar q, real colvector v,
+	real colvector near, real colvector pulls, real colvector f,
+	real colvector tol, real colvector held, real colvector side,
+	real colvector nu, real matrix cells, struct _igras_settled scalar W,
+	real colvector x, real colvector force, real matrix parts)
+{
+	real colvector on, size, off
+	real scalar j
+	while (1) {
+		W = _igras_settle(q.noise,(q.A[.,near],cells),v[near,1])
+		_igras_state(q,near,pulls,f,held,side,cells,W,x,force,parts)
+		if (!rows(held)) return
+		on = rows(near):+(1::rows(held))
+		nu = side:*force[on]
+		size = rowsum(W.Y[on,.]:^2)
+		off = _igras_ratio(-nu,size) - tol[held]
+		j = _igras_first(off)
+		if (off[j]<=0) break
+		_igras_leave(j,held,side,nu,cells)
+	}
+	nu = _igras_larger(nu,0)
+}
+
+// a/b for b >= 0. Division by zero gives a number beyond all others, with the
+// sign of a.
+real colvector _igras_ratio(real colvector a, real colvector b)
+{
+	return((b:>0):*a:/(b+(b:==0)) + 1e300*(b:==0):*sign(a))
 }
 
 // Table for subtotals with the standard errors v. Those that are far pull it
 // up (far 1) or down (-1) with the constant force limit/s instead. The limits
 // follow by the dual active-set method of Goldfarb and Idnani (1983): the
 // cell that misses its limit most is pulled there; a cell at a limit that
-// loses its force on the way is let go. r: what the subtotals miss, near:
-// subtotals that are not far, first: they alone as conditions.
+// loses its force on the way is let go. r: what the subtotals miss, free: what
+// they would miss with the constant force, near: subtotals that are not far,
+// first: they alone as conditions (known: it is set already).
 real colvector _igras_solution(struct _igras_problem scalar q,
 	real colvector v, real colvector far, real colvector r,
-	real colvector near, struct _igras_settled scalar first)
+	real colvector free, real colvector near,
+	struct _igras_settled scalar first, real scalar known)
 {
 	struct _igras_settled scalar W
 	struct _igras_pull scalar z
 	string scalar none
-	real matrix cells, cell
+	real matrix cells, cell, parts
 	real colvector pulls, f, held, side, nu, x, force, tol, over, way, loss
 	real colvector keep
-	real scalar n, judge, sure, stuck, steps, p, up, own, full, step, i, j
+	real scalar n, judge, sure, stuck, wide, steps, p, up, own, full, step, i, j
 	none = "no table meets the exact totals, exact subtotals and bounds"
 	near = _igras_which(q.use :& (far:==0))
 	pulls = _igras_which(q.use :& (far:!=0))
@@ -1654,15 +1853,16 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 	f = q.limit[pulls,1]:*far[pulls,1]:/q.s[pulls,1]
 	held = side = nu = J(0,1,.)
 	cells = J(rows(q.A),0,0)
-	_igras_state(q,v,near,pulls,f,held,side,cells,W,x,force)
-	first = W
+	if (!known) first = _igras_settle(q.noise,q.A[.,near],v[near,1])
+	W = first
+	_igras_state(q,near,pulls,f,held,side,cells,W,x=.,force=.,parts=.)
 	// Whether exact information contradicts itself does not depend on the
 	// pulls, which can move the table very far before they are settled.
 	judge = !rows(pulls)
 	if (judge) {
 		keep = _igras_missed(q,x)
 		if (rows(keep)) {
-			_igras_stop(459,sprintf("exact subtotal %g contradicts the " +
+			_igras_fail(q,far,sprintf("exact subtotal %g contradicts the " +
 				"totals or the other exact subtotals",keep[1]))
 		}
 	}
@@ -1672,12 +1872,14 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 	tol = q.tol
 	steps = 20*rows(x) + 100
 	while (1) {
+		if (hasmissing(x)) _igras_fail(q,far,none)
 		over = _igras_larger(q.lo-x,x-q.hi) - tol
 		if (rows(held)) over[held] = J(rows(held),1,-1e300)
+		wide = max(abs(x))>1e4*max(abs(q.y))
 		p = _igras_first(over)
 		stuck = 0
 		if (over[p]>0) {
-			if (!--steps) _igras_stop(459,none)
+			if (!--steps) _igras_fail(q,far,none)
 			up = q.lo[p]>x[p] ? 1 : -1
 			own = 0
 			cell = _igras_into(q.noise,(1::rows(x)):==p)
@@ -1705,11 +1907,7 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 				nu = nu - step*loss
 				own = own + step
 				if (!j) break
-				keep = _igras_which((1::rows(held)):!=j)
-				held = held[keep,1]
-				side = side[keep,1]
-				nu = nu[keep,1]
-				cells = cells[.,keep]
+				_igras_leave(j,held,side,nu,cells)
 				W = _igras_settle(q.noise,(q.A[.,near],cells),v[near,1])
 				sure = 0
 			}
@@ -1720,20 +1918,20 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 				nu = nu \ own
 				cells = cells,cell
 				sure = 0
-				continue
+				// Cells that come back from very far away have lost their
+				// digits.
+				if (!wide) continue
 			}
 		}
 		if (!sure) {
-			_igras_state(q,v,near,pulls,f,held,side,cells,W,x,force)
-			if (rows(held)) {
-				nu = _igras_larger(side:*force[|n+1 \ n+rows(held)|],0)
-			}
+			_igras_again(q,v,near,pulls,f,tol,held,side,nu,cells,W,x,force,
+				parts)
 			sure = 1
 		}
 		else if (stuck) {
 			// Exact information determines this cell: it can only miss its
 			// limit by rounding.
-			if (judge & over[p]>q.slack[p]) _igras_stop(459,none)
+			if (judge & over[p]>q.slack[p]) _igras_fail(q,far,none)
 			tol[p] = 1e300
 		}
 		else break
@@ -1741,61 +1939,73 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 	x = _igras_smaller(_igras_larger(x,q.lo),q.hi)
 	if (rows(held)) x[held] = _igras_limits(q,held,side)
 	if (judge) {
-		if (rows(_igras_missed(q,x))) _igras_stop(459,none)
+		if (rows(_igras_missed(q,x))) _igras_fail(q,far,none)
 	}
 	// A precise subtotal is missed by less than the rounding of its value.
 	r = q.b - q.L*x
-	if (n) r[near] = v[near,1]:^2:*force[|1 \ n|]
+	free = abs(r)
+	if (n) {
+		keep = 1::n
+		r[near] = v[near,1]:^2:*force[keep]
+		// What the near ones would miss if they pulled with the constant
+		// force: what is left of their force beside it decides, also if they
+		// hold a far one with the same large force.
+		loss = (q.s[near,1]:>0):*
+			editmissing(q.limit[near,1]:/q.s[near,1],0)
+		loss = _igras_added((-loss,sign(force[keep]):*parts[keep,.]))
+		free[near] = q.limit[near,1]:*q.s[near,1] +
+			_igras_ratio(loss,rowsum(W.Y[keep,.]:^2))
+	}
 	return(x)
 }
 
-// Move the balanced table y to the subtotals b (standard errors s, cells L)
-// and into its limits. lines: variances of the totals, noise: errors of the
-// table. A limit that is missed by at most tol counts as met; a cell that
-// exact information determines may miss it by slack.
-struct _igras_step scalar _igras_subtotals(real colvector y,
-	real colvector lines, struct _igras_noise scalar noise, real matrix L,
-	real colvector b, real colvector s, real colvector lo, real colvector hi,
-	string scalar reports, real colvector tol, real colvector slack)
+// Move the balanced table y to the subtotals b (standard errors s) and into its
+// limits. problem: the other data of step 4. A limit that is missed by at most
+// tol counts as met; a cell that exact information determines may miss it by
+// slack. A gap of a subtotal that is only the rounding of its values is none,
+// however precise the subtotals are.
+struct _igras_step scalar _igras_subtotals(
+	struct _igras_problem scalar problem, real colvector y, real colvector b,
+	real colvector s, string scalar reports)
 {
 	struct _igras_step scalar f
 	struct _igras_problem scalar q
 	struct _igras_settled scalar first
-	real colvector r, v, near, far, edge, enter, wrong, back, own, part
-	real colvector alone, fit
+	real matrix seen
+	real colvector r, free, v, near, far, edge, enter, wrong, back, own, part
+	real colvector alone, fit, g
 	real scalar fewest, tries
-	q.noise = noise
+	q = problem
 	q.y = y
-	q.L = L
 	q.b = b
 	q.s = v = s
-	q.lo = lo
-	q.hi = hi
-	q.tol = tol
-	q.slack = slack
-	q.A = _igras_into(noise,L')
-	q.gap = b - L*y
-	q.most = _igras_larger(abs(b),L*abs(y))
+	q.A = _igras_into(q.noise,q.L')
+	q.gap = b - q.L*y
+	q.rough = _igras_rounding(q.noise,q.A,q.size)
+	q.most = _igras_larger(abs(b),q.L*abs(y))
 	// Subtotals and cells without errors are determined by exact information:
 	// they cannot move the table and cannot move.
-	q.use = colsum(_igras_has(noise,q.A):!=0)':>0
-	if (!rows(b)) q.use = J(0,1,0)
+	g = rows(b) ? colsum(_igras_has(q.noise,q.A):^2)' : J(0,1,0)
+	q.use = g:>0
+	q.absurd = (s:>0) :& q.use :& (abs(q.gap):*
+		editmissing(g:/(g+s:*s),0):>1e6*max(abs(y)))
 	q.limit = J(rows(b),1,1.345)
-	far = J(rows(b),1,0)
-	f.x = _igras_solution(q,v,far,r,near,first)
-	f.rounds = 1
 	// Y*Y' is the inverse of the covariance matrix of the gaps. Do the
 	// subtotals fit the table? The squares of their m independent combinations
 	// have the sum Q, with the mean m. fit: gap of a subtotal, given all
 	// others, in standard errors.
+	near = _igras_which(q.use)
+	first = _igras_settle(q.noise,q.A[.,near],s[near,1])
 	own = sqrt(rowsum(first.Y:*first.Y))
-	part = first.Y'*q.gap[near,1]
+	part = _igras_trim(first.Y'*q.gap[near,1],abs(first.Y)'*q.rough[near,1],1)
 	alone = (s:>0) :& !q.use
-	fit = alone:*editmissing(q.gap:/s,0)
+	fit = alone:*editmissing(_igras_trim(q.gap,q.rough,1):/s,0)
 	f.worst = 0
-	if (sum(part:*part)+sum(fit:*fit)>3.84*(cols(first.Y)+sum(alone))) {
+	if (sum(part:*part,1)+sum(fit:*fit,1)>
+	    3.84*(cols(first.Y)+sum(alone))) {
 		if (rows(near)) {
-			fit[near] = (first.Y*part):/_igras_larger(own,1e-300)
+			// A very precise Y could make the product too large.
+			fit[near] = (first.Y:/_igras_larger(own,1e-300))*part
 		}
 		fit = abs(fit)
 		f.worst = _igras_top(fit,1e-9*max(fit))
@@ -1806,49 +2016,95 @@ struct _igras_step scalar _igras_subtotals(real colvector y,
 		q.limit[near] = _igras_smaller(1.345,1.96*s[near,1]:*own)
 		q.limit = q.limit:*(s:>0) + 1.345*(s:==0)
 	}
+	// A subtotal that would move the table absurdly far starts as a far one.
+	far = (reports!="gls")*(sign(q.gap):*q.absurd)
+	f.x = _igras_solution(q,v,far,r,free,near,first,!any(far))
+	f.rounds = 1
 	if (reports!="gls" & any(s)) {
 		// A subtotal further than limit standard errors from the table is
 		// far. The right ones are found by exchange: all wrong ones at once
 		// as long as their number falls (with three more tries), otherwise
 		// only the last one, which always ends. At the edge a subtotal counts
-		// as far first.
+		// as far first. A miss that is only rounding does not count.
 		edge = q.limit:*s
 		enter = edge*(1-1e-9)
 		fewest = .
 		tries = 0
+		seen = J(0,rows(b),.)
 		while (1) {
-			wrong = selectindex(((far:==0) :& (s:>0) :& (abs(r):>enter)) :|
-				((far:!=0) :& (far:*r:<edge*(1-1e-9))))
-			if (!length(wrong)) break
+			wrong = _igras_which(((far:==0) :& (s:>0) :&
+				(free:>_igras_larger(enter,q.rough))) :| ((far:!=0) :&
+				(far:*r:<_igras_larger(edge,q.rough)*(1-1e-9))))
+			if (!rows(wrong)) break
 			if (f.rounds==1000) {
 				_igras_stop(430,"the weights of the subtotals did not settle")
 			}
-			if (length(wrong)<fewest) {
-				fewest = length(wrong)
+			if (rows(wrong)<fewest) {
+				fewest = rows(wrong)
 				tries = 3
 			}
 			else if (tries>0) tries = tries - 1
-			else wrong = wrong[length(wrong)]
+			else {
+				wrong = wrong[rows(wrong)]
+				// A state can only come again if rounding decides at the
+				// edge: then the table is the same on both sides of it.
+				if (anyof(rowsum(seen:!=far'),0)) {
+					edge[wrong] = 2*edge[wrong] + q.rough[wrong]
+				}
+				seen = seen \ far'
+			}
 			back = select(wrong,far[wrong]:!=0)
 			far[wrong] = sign(r[wrong])
-			if (length(back)) {
-				far[back] = J(length(back),1,0)
-				enter[back] = edge[back]*(1+1e-9)
+			if (rows(back)) {
+				far[back] = J(rows(back),1,0)
+				enter[back] = edge[back]*(1+1e-9) + q.rough[back]
 			}
-			f.x = _igras_solution(q,v,far,r,near,first)
+			f.x = _igras_solution(q,v,far,r,free,near,first,0)
 			f.rounds = f.rounds+1
 		}
 		if (any(far)) {
 			// Their variances give the same table and the standard errors.
-			v = sqrt(_igras_larger(s:*s,s:*abs(r):/q.limit))
-			f.x = _igras_solution(q,v,0*far,r,near,first)
+			v = sqrt(_igras_larger(s:*s,abs(far):*s:*abs(r):/q.limit))
+			f.x = _igras_solution(q,v,0*far,r,free,near,first,0)
 		}
 	}
 	f.s1 = v:*v
 	f.K = J(rows(y),rows(b),0)
-	if (rows(near)) f.K[.,near] = _igras_out(noise,first.Q)*first.Y'
-	f.exact = (!noise.free) \ (lines:==0) \ (!q.use)
+	if (rows(near)) f.K[.,near] = _igras_out(q.noise,first.Q)*first.Y'
+	f.exact = (!q.noise.free) \ (q.lines:==0) \ (!q.use :| (s:==0))
 	return(f)
+}
+
+// A table that fits the subtotals (standard errors s) for the option doubt: the
+// cells of x beyond a limit are moved there, the others follow as in step 4. A
+// table very far away leaves no digits for the totals. But if x moves away from
+// y in one direction, its result moves along a straight line in the end, and
+// two points of this line are enough.
+real colvector _igras_within(struct _igras_problem scalar q, real colvector y,
+	real colvector x, real colvector s)
+{
+	real colvector one, two, big
+	real scalar far, most
+	far = max(abs(x-y))
+	most = max(abs(y))
+	if (far<=2e4*most) return(_igras_moved(q,x,s))
+	far = far/(1e4*most)
+	one = _igras_moved(q,y+(x-y)/far,s)
+	two = _igras_moved(q,y+2*(x-y)/far,s)
+	big = 2e4*abs(y)+abs(x-y)/far+abs(one)+abs(two)
+	return(_igras_smaller(_igras_larger(one+(far-1)*
+		_igras_trim(two-one,big,1e-10),q.lo),q.hi))
+}
+
+real colvector _igras_moved(struct _igras_problem scalar q, real colvector x,
+	real colvector s)
+{
+	struct _igras_step scalar f
+	f.x = x
+	if (any(_igras_larger(q.lo-x,x-q.hi):>q.tol)) {
+		f = _igras_subtotals(q,x,q.L*x,s,"gls")
+	}
+	return(_igras_smaller(_igras_larger(f.x,q.lo),q.hi))
 }
 
 // Limits of the free cells: signs are kept (at least 1e-4 of the size of a
@@ -1919,20 +2175,28 @@ real matrix _igras_interval(real colvector x, real colvector se,
 // A sum of cells with uncertain subtotals has several figures: its reports and
 // the value of the table after step 3 (given the exact subtotals). Each of
 // them can be wrong, with a small prior probability. A wrong figure has one
-// more error; its variance is 99 times that of the difference between report
-// and table, g + s^2. Each figure has a flag, 1 if it is wrong. Reports of the
-// same sum share the flag of the table. A report and the value of the table
-// are not wrong at the same time, so a sum with one report has three states. A
-// pattern is a state for every sum. It leads to a table as in step 4, and the
-// result is the mean of these tables, weighted by the probabilities of the
-// patterns.
+// more error. Its variance is 99 times that of the difference between report
+// and table, g + s^2, so that a difference of ten standard errors is a usual
+// one. If the difference is even larger, the error has its size.
+//
+// A report that says little cannot show that the table is wrong. If the
+// standard error of the reports is more than ten times that of the table,
+// sqrt(g), the prior odds of a wrong value of the table fall with the fourth
+// power of this ratio. For several reports of a sum we use the harmonic mean
+// of their variances, so even a very imprecise report can affect the ratio.
+//
+// Each figure has a flag, 1 if it is wrong. Reports of the same sum share the
+// flag of the table. A report and the value of the table are not wrong at the
+// same time, so a sum with one report has three states. A pattern is a state
+// for every sum. It leads to a table as in step 4, and the result is the mean
+// of these tables, weighted by the probabilities of the patterns.
 //
 // Y*Y' is the inverse of the covariance matrix of the gaps of the subtotals if
 // all figures are right, and K the gain. C shows what the errors of the flags
-// (variance 1) add to the gaps. With M = C'Y*Y'C and v = C'Y*Y'gap, rows and
-// columns of the flags that are set, these errors have the covariance matrix
-// O = (I + M)^-1 and the mean a = O*v. The log weight of the pattern is
-//     sum(log odds) - log|I + M|/2 + v'a/2,
+// (variance 1) add to the gaps. With h = Y'gap and the columns X of Y'C for
+// the flags that are set, these errors have the covariance matrix
+// O = (I + X'X)^-1 and the mean a = O*X'h. The log weight of the pattern is
+//     sum(log odds) - log|I + X'X|/2 - h'(I + X*X')^-1*h/2,
 // and the gaps change by coef*a: coef is minus the additional standard error
 // for a report, and this standard error times s^2/g for the value of the
 // table.
@@ -1956,6 +2220,16 @@ real rowvector _igras_shares()
 real scalar _igras_top(real colvector x, real scalar step)
 {
 	return(_igras_which(x:>=max(x)-step)[1])
+}
+
+// First column of every row of x that is not 0.
+real colvector _igras_column(real matrix x)
+{
+	real colvector i
+	real scalar k
+	i = J(rows(x),1,1)
+	for (k=cols(x); k>=1; k--) i = i + (k:-i):*(x[.,k]:!=0)
+	return(i)
 }
 
 // The states at with other states of some sums.
@@ -1987,53 +2261,59 @@ real colvector _igras_chance(
 	return(w/sum(w))
 }
 
-// Flags and states. G, s: covariance matrix of the sums, standard errors of
-// their reports, Y: its rows of these subtotals, h = Y'gap.
-struct _igras_flags scalar _igras_model(real matrix G, real colvector s,
-	real matrix Y, real colvector h, real rowvector share)
+// Flags and states. G: covariance matrix of the sums, f: standard errors of
+// the reports in this calculation, Y: their rows of Y, d: their distances from
+// the table, s: their stated standard errors.
+struct _igras_flags scalar _igras_model(real matrix G, real colvector f,
+	real matrix Y, real rowvector share, real colvector d, real colvector s)
 {
 	struct _igras_flags scalar D
-	real matrix hat, x
-	real colvector g, first, sums, own, its, i
-	real scalar m, number, j, k
-	m = rows(s)
+	real matrix x
+	real colvector g, first, sums, far, less, own, its, i
+	real scalar m, number, h, j, k
+	m = rows(f)
 	g = diagonal(G)
 	// The same sum, or sums that exact information ties together
 	first = J(m,1,.)
 	for (j=1; j<=m; j++) {
-		first[j] = _igras_which(abs(G[.,j]):>(1-1e-9)*sqrt(g[j]*g))[1]
+		// First maximum, also when the smallest variances round to a tie.
+		first[j] = _igras_first(abs(G[.,j]):>(1-1e-9)*(sqrt(g[j])*sqrt(g)))
 	}
 	sums = uniqrows(first)
 	number = rows(sums)
-	D.same = D.more = J(m,1,.)
+	// Additional standard errors of a wrong report (more) and of a wrong value
+	// of the table (jump). h: mean variance of the reports of a sum, far: what
+	// a distance of more than ten standard errors adds
+	far = _igras_larger(d:*d-100*(g+f:*f),0)
+	D.same = D.more = D.jump = less = J(m,1,.)
 	for (j=1; j<=number; j++) {
 		i = _igras_which(first:==sums[j])
 		if (rows(i)>10) {
 			_igras_stop(198,"doubt: more than 10 subtotals report the same " +
-				"sum of cells")
+				"sum of cells, or sums that exact totals and subtotals tie " +
+				"together")
 		}
 		D.same[i] = J(rows(i),1,j)
-		// Additional standard error of a wrong figure: the same for the
-		// reports of a sum and for its value in the table
-		D.more[i] = sqrt(99*g[i,1]*(1+rows(i)/sum(g[i,1]:/s[i,1]:/s[i,1])))
+		h = 1/mean(1:/(f[i,1]:*f[i,1]))
+		D.more[i] = sqrt(99*(g[i,1]:+h)+far[i,1])
+		D.jump[i] = sqrt(99*(g[i,1]:+h):+max(far[i,1]))
+		less[i] = 100*g[i,1]*mean(1:/(s[i,1]:*s[i,1]))
 	}
+	// Logs of the factors of the prior odds for reports that say little (the
+	// log of 0 is missing)
+	less = 2*(less:<1):*_igras_larger(editmissing(ln(less),-500),-500)
 	D.reports = m*(share[1]>0)
 	D.tables = number*(share[2]>0)
 	own = D.reports ? 1::m : J(0,1,.)
 	its = D.tables ? sums : J(0,1,.)
 	D.at = own \ its
 	D.coef = -D.more[own,1] \
-		s[its,1]:*s[its,1]:*D.more[its,1]:/g[its,1]
+		f[its,1]:*f[its,1]:*D.jump[its,1]:/g[its,1]
 	x = diag(D.more)
-	D.X = Y'*(x[.,own],G[.,its]:*(D.more[its,1]:/g[its,1])')
-	D.M = D.X'*D.X
-	D.v = D.X'*h
+	D.C = x[.,own],(G[.,its]:/g[its,1]'):*D.jump[its,1]'
+	D.X = _igras_trim(Y'*D.C,abs(Y)'*abs(D.C),1e-12)
 	D.odds = J(D.reports,1,ln(share[1]/(1-share[1]))) \
-			 J(D.tables,1,ln(share[2]/(1-share[2])))
-	hat = G*(Y*Y')
-	D.effect = hat[.,D.at]:*D.coef'
-	D.rest = s:*s:*diagonal(hat)
-	D.member = J(rows(D.at),number,0)
+			 (J(D.tables,1,ln(share[2]/(1-share[2]))) + less[its,1])
 	D.flags = D.states = J(number,1,NULL)
 	D.size = J(number,1,.)
 	D.of = D.no = J(0,1,.)
@@ -2051,13 +2331,738 @@ struct _igras_flags scalar _igras_model(real matrix G, real colvector s,
 		// Copies: i and x change in the next round.
 		D.flags[j] = &(i:+0)
 		D.states[j] = &(x:+0)
-		D.member[i,j] = J(rows(i),1,1)
 		D.size[j] = rows(x)
 		D.of = D.of \ J(rows(x),1,j)
 		D.no = D.no \ (1::rows(x))
 	}
 	D.start = runningsum(D.size)-D.size
 	return(D)
+}
+
+// Averages over the patterns of the states (one matrix for every sum): the
+// probability p of every flag, its mean error a, the mean gains T of the
+// errors for the combinations h, and for every covariance matrix N of h the
+// mean A of T*N*T'. The last one of N is that of the own errors of the
+// reports; its A also holds the errors of the flags themselves and the
+// covariances of their errors a between the patterns. lost: see
+// _igras_patterns().
+//
+// The flags are set one by one, first those that are always set (of sums with
+// one state). The vectors of gaps (one row for every combination) are the
+// columns of the later flags, h, and the units, which give the gains.
+struct _igras_mean scalar _igras_weigh(struct _igras_flags scalar D,
+	real colvector h, pointer(real matrix) rowvector N,
+	pointer(real matrix) colvector states)
+{
+	struct _igras_mean scalar q
+	struct _igras_level scalar x
+	pointer(struct _igras_flag scalar) colvector set
+	pointer(real matrix) rowvector R
+	pointer(real matrix) colvector V
+	real matrix v, gain, own, cross
+	real colvector size, bits, fixed, other, on, i
+	real scalar n, k, last, j
+	n = rows(D.odds)
+	k = rows(h)
+	last = cols(N)
+	q.p = q.a = J(n,1,0)
+	q.T = J(n,k,0)
+	q.A = J(1,last,NULL)
+	for (j=1; j<=last; j++) q.A[j] = &(J(n,n,0))
+	q.lost = q.near = 0
+	size = bits = fixed = other = J(0,1,.)
+	for (j=1; j<=rows(states); j++) {
+		i = *D.flags[j]
+		if (rows(*states[j])==1) {
+			fixed = fixed \ i[_igras_which((*states[j])'),1]
+		}
+		else {
+			size = size \ rows(*states[j])
+			bits = bits \ rows(i)
+			// Those that can change: sum by sum, the last flag of a sum first
+			other = other \ i[rows(i)::1]
+		}
+	}
+	on = fixed \ other
+	if (!rows(on)) return(q)
+	R = N
+	R[last] = &(*N[last]-I(k))
+	v = D.X[.,on],h,I(k)
+	V = J(k,1,NULL)
+	for (j=1; j<=k; j++) V[j] = &(v[j,.])
+	set = J(rows(fixed),1,NULL)
+	for (j=1; j<=rows(fixed); j++) {
+		set[j] = &(_igras_set(V,1,cols(*V[1]),1))
+		V = set[j]->V
+	}
+	if (rows(other)) {
+		v = J(k,cols(*V[1]),.)
+		for (j=1; j<=k; j++) v[j,.] = *V[j]
+		x = _igras_patterns(v,R,D.odds[other],size,bits,q.lost)
+	}
+	else x.p = x.M = x.A = J(1,0,0)
+	for (j=rows(fixed); j>=1; j--) {
+		_igras_behind(*set[j],x.M,x.A,R,gain=.,own=.,cross=.)
+		x.M = gain,x.M
+		x.A = _igras_joined(own,cross,x.A)
+	}
+	q.p[on] = J(rows(fixed),1,1) \ x.p'
+	v = colshape(x.M,k+1)
+	q.a[on] = v[.,1]
+	q.T[on,.] = v[|1,2 \ rows(on),k+1|]
+	v = colshape(x.A,last)
+	for (j=1; j<=last; j++) (*q.A[j])[on,on] = colshape(v[.,j],rows(on))
+	return(q)
+}
+
+// Sets the flag of the first column in the nodes on. V: for every combination
+// a matrix nodes x vectors. The flag with the column x has d = 1 + |x|^2. It
+// finds the error a = x'v/d in every later vector v (only if errors = 1). Then
+// the vectors up to the column keep are multiplied by (I + x*x')^(-1/2): this
+// is what the flag leaves of them. The gaps of precise subtotals are so large
+// that differences of squares would lose all digits. So v is divided into the
+// multiple r of x that meets the largest element of x, and the rest, which is
+// exactly 0 there.
+struct _igras_flag scalar _igras_set(pointer(real matrix) colvector V,
+	real colvector on, real scalar keep, real scalar errors)
+{
+	struct _igras_flag scalar y
+	real matrix x, r, q, u
+	real colvector top, size, root, at
+	real rowvector later, left
+	real scalar m, k
+	m = rows(V)
+	later = 2..cols(*V[1])
+	left = 1..keep-1
+	x = J(rows(on),m,.)
+	for (k=1; k<=m; k++) x[.,k] = (*V[k])[on,1]
+	u = abs(x)
+	size = rowmax(u)
+	top = _igras_column(u:==size)
+	r = q = J(rows(on),cols(later),0)
+	y.V = J(m,1,NULL)
+	for (k=1; k<=m; k++) {
+		y.V[k] = &((*V[k])[on,later])
+		at = _igras_which((top:==k) :& (size:>0))
+		if (rows(at)) r[at,.] = (*y.V[k])[at,.]:/x[at,k]
+	}
+	for (k=1; k<=m; k++) {
+		u = *y.V[k] - x[.,k]:*r
+		at = _igras_which(top:==k)
+		if (rows(at)) u[at,.] = J(rows(at),cols(u),0)
+		q = q + x[.,k]:*u
+		y.V[k] = &(u[.,left])
+	}
+	size = rowsum(x:*x)
+	y.d = 1:+size
+	root = sqrt(y.d)
+	u = r[.,left]:/root - q[.,left]:/(y.d+root)
+	for (k=1; k<=m; k++) y.V[k] = &(*y.V[k]+x[.,k]:*u)
+	if (errors) y.a = (q+size:*r):/y.d
+	return(y)
+}
+
+// A flag that is set (y: result of _igras_set() for some nodes) with the
+// averages M and A of the f later ones: its error and its gains (gain), the
+// products of its gains with each other (own) and with those of the later
+// flags (cross) for every matrix of N.
+void _igras_behind(struct _igras_flag scalar y, real matrix M, real matrix A,
+	pointer(real matrix) rowvector N, real matrix gain, real matrix own,
+	real matrix cross)
+{
+	pointer(real matrix) rowvector b
+	real matrix z
+	real colvector g
+	real scalar last, m, f, v, k
+	last = cols(N)
+	m = cols(*N[1])
+	f = cols(y.a)-m-1
+	gain = y.a[.,(f+1..f+m+1)]
+	z = gain[.,(2..m+1)]
+	own = J(rows(z),last,.)
+	b = J(1,last,NULL)
+	for (k=1; k<=last; k++) {
+		b[k] = &(z*(*N[k]))
+		own[.,k] = rowsum((*b[k]):*z)
+	}
+	own[.,last] = own[.,last] + 1:/y.d
+	cross = J(rows(z),last*f,.)
+	for (v=1; v<=f; v++) {
+		g = y.a[.,v]
+		z = M[.,((v-1)*(m+1)+1..v*(m+1))]
+		gain = gain - g:*z
+		z = z[.,(2..m+1)]
+		for (k=1; k<=last; k++) cross[.,(v-1)*last+k] = rowsum((*b[k]):*z)
+		own = own - g:*cross[.,((v-1)*last+1..v*last)]
+	}
+	for (v=1; v<=f; v++) {
+		cross = cross - y.a[.,v]:*A[.,((v-1)*last*f+1..v*last*f)]
+	}
+	for (v=1; v<=f; v++) {
+		own = own - y.a[.,v]:*cross[.,((v-1)*last+1..v*last)]
+	}
+}
+
+// The products A of the f later flags with one more flag before them.
+real matrix _igras_joined(real matrix own, real matrix cross, real matrix A)
+{
+	real matrix all
+	real scalar last, f, v
+	last = cols(own)
+	f = cols(cross)/last
+	all = J(rows(own),last*(f+1)^2,.)
+	all[.,(1..last*(f+1))] = own,cross
+	for (v=1; v<=f; v++) {
+		all[.,(last*(f+1)*v+1..last*(f+1)*(v+1))] =
+			cross[.,((v-1)*last+1..v*last)],
+			A[.,((v-1)*last*f+1..v*last*f)]
+	}
+	return(all)
+}
+
+// The averages for the flags of the first columns of vectors. odds: their log
+// odds, size: number of states of the sums, bits: number of their flags, N:
+// covariance matrices of the units. The log weight of a pattern is the sum of
+// odds - log(d)/2 over its flags minus |v|^2/2 for what they leave of the gaps
+// h. The patterns form a tree with one level for every flag: a node has one
+// way without the flag and one with it. All nodes of a level are calculated at
+// the same time, and the averages on the way back. The number of a pattern has
+// one binary digit for each flag.
+//
+// Up to 3^13 patterns are all weighed, of more only the probable ones: see
+// _igras_probable(). Average the 3^11 largest weights at most, except for
+// ties at the maximum. Omit log weights more than 20 below the best. lost:
+// share of the weight that is not averaged or not followed.
+struct _igras_level scalar _igras_patterns(real matrix vectors,
+	pointer(real matrix) rowvector N, real colvector odds,
+	real colvector size, real colvector bits, real scalar lost)
+{
+	struct _igras_branches scalar t
+	struct _igras_level scalar x
+	struct _igras_weighed scalar w
+	real matrix V, turn
+	real colvector unit, no, p
+	real scalar n, total, least, j
+	n = t.n = rows(odds)
+	t.odds = odds
+	// What no flag can change is the same in all patterns
+	V = _igras_compact(vectors,n)
+	turn = V[|1,n+2 \ rows(V),cols(V)|]
+	t.m = rows(V)
+	t.N = J(1,cols(N),NULL)
+	for (j=1; j<=cols(N); j++) t.N[j] = &(turn*(*N[j])*turn')
+	V = V[|1,1 \ t.m,n+1|],I(t.m)
+	t.V = J(t.m,1,NULL)
+	for (j=1; j<=t.m; j++) t.V[j] = &(V[j,.])
+	unit = J(rows(size),1,1)
+	for (j=rows(size)-1; j>=1; j--) unit[j] = unit[j+1]*2^bits[j+1]
+	total = 1
+	for (j=1; j<=rows(size); j++) total = total*size[j]
+	lost = 0
+	if (total<=3^13+.5) {
+		no = 0
+		for (j=1; j<=rows(size); j++) {
+			no = no#J(size[j],1,1) +
+				J(rows(no),1,1)#((0::size[j]-1)*unit[j])
+		}
+	}
+	if (total>3^11+.5) {
+		if (total<=3^13+.5) {
+			w.no = no
+			w.logs = _igras_scanned(t,no)
+			w.done = J(rows(no),1,1)
+		}
+		else _igras_probable(t,size,bits,unit,w)
+		least = max(w.logs)-20
+		if (sum(w.logs:>=least)>177147) {
+			least = min((max(w.logs)-1e-6,sort(w.logs,-1)[177148]+1e-6))
+		}
+		p = exp(w.logs:-max(w.logs))
+		lost = sum(p:*((w.logs:<least) :| !w.done))/sum(p)
+		no = sort(select(w.no,w.logs:>=least),1)
+	}
+	t.way = _igras_ways(no,n)
+	x = _igras_walk(t,t.V,1,1)
+	V = colshape(x.M,t.m+1)
+	x.M = rowshape((V[.,1],V[|1,2 \ n,t.m+1|]*turn),1)
+	return(x)
+}
+
+// The tree of the patterns no (in ascending order), see struct _igras_branches.
+pointer(real matrix) rowvector _igras_ways(real colvector no, real scalar n)
+{
+	pointer(real matrix) rowvector way
+	real colvector now, up, opens, node, to
+	real scalar j
+	way = J(1,n,NULL)
+	now = no
+	for (j=n; j>=1; j--) {
+		up = floor(now/2)
+		opens = J(rows(up),1,1)
+		if (rows(up)>1) opens[|2 \ .|] = up[|2 \ .|]:>up[|1 \ rows(up)-1|]
+		node = runningsum(opens)
+		to = J(2*node[rows(up)],1,0)
+		to[2*node:-1:+(now-2*up)] = 1::rows(up)
+		way[j] = &(colshape(to,2))
+		now = select(up,opens)
+	}
+	return(way)
+}
+
+// How many nodes are calculated at the same time, and these rows of V.
+real scalar _igras_portion(pointer(real matrix) colvector V)
+{
+	return(max((1,floor(262144/(rows(V)*cols(*V[1]))))))
+}
+
+pointer(real matrix) colvector _igras_some_rows(
+	pointer(real matrix) colvector V, real scalar from, real scalar to)
+{
+	pointer(real matrix) colvector U
+	real scalar k
+	U = J(rows(V),1,NULL)
+	for (k=1; k<=rows(V); k++) U[k] = &((*V[k])[|from,1 \ to,.|])
+	return(U)
+}
+
+// Vectors of the next level: first the ways without the flag (from the nodes
+// off), then those with it, for which it leaves the vectors left.
+pointer(real matrix) colvector _igras_next(pointer(real matrix) colvector V,
+	real colvector off, pointer(real matrix) colvector left)
+{
+	pointer(real matrix) colvector U
+	real rowvector keep
+	real scalar k
+	keep = 2..cols(*left[1])+1
+	U = J(rows(V),1,NULL)
+	for (k=1; k<=rows(V); k++) U[k] = &((*V[k])[off,keep] \ *left[k])
+	return(U)
+}
+
+// What the flags leave of the gaps (the first column): half of its square.
+real colvector _igras_half(pointer(real matrix) colvector V)
+{
+	real colvector all, v
+	real scalar k
+	all = J(rows(*V[1]),1,0)
+	for (k=1; k<=rows(V); k++) {
+		v = (*V[k])[.,1]
+		all = all + v:*v
+	}
+	return(all/2)
+}
+
+// Log weights of the patterns no (in ascending order).
+real colvector _igras_scanned(struct _igras_branches scalar t,
+	real colvector no)
+{
+	pointer(real matrix) colvector V
+	real colvector logs
+	real scalar k
+	V = J(t.m,1,NULL)
+	for (k=1; k<=t.m; k++) V[k] = &((*t.V[k])[|1,1 \ 1,t.n+1|])
+	t.way = _igras_ways(no,t.n)
+	logs = J(rows(no),1,.)
+	_igras_scan(t,V,1,1,0,logs)
+	return(logs)
+}
+
+// Log weights of the patterns after the nodes i of the flag j, which have the
+// log weights l before it.
+void _igras_scan(struct _igras_branches scalar t,
+	pointer(real matrix) colvector V, real scalar j, real colvector i,
+	real colvector l, real colvector logs)
+{
+	struct _igras_flag scalar y
+	real matrix to
+	real colvector off, on
+	real scalar n, portion, k, r
+	if (j>t.n) {
+		logs[i] = l - _igras_half(V)
+		return
+	}
+	n = rows(i)
+	portion = _igras_portion(V)
+	if (n>portion) {
+		for (k=1; k<=n; k=k+portion) {
+			r = min((k+portion-1,n))
+			_igras_scan(t,_igras_some_rows(V,k,r),j,i[|k \ r|],l[|k \ r|],
+				logs)
+		}
+		return
+	}
+	to = (*t.way[j])[i,.]
+	off = _igras_which(to[.,1])
+	on = _igras_which(to[.,2])
+	y = _igras_set(V,on,cols(*V[1]),0)
+	_igras_scan(t,_igras_next(V,off,y.V),j+1,to[off,1] \ to[on,2],
+		l[off,1] \ (l[on,1]:+t.odds[j])-ln(y.d)/2,logs)
+}
+
+// Averages over the patterns after the nodes i of the flag j.
+struct _igras_level scalar _igras_walk(struct _igras_branches scalar t,
+	pointer(real matrix) colvector V, real scalar j, real colvector i)
+{
+	struct _igras_level scalar x, y
+	struct _igras_flag scalar s
+	real matrix to, w, gain, own, cross, M, e
+	real colvector off, on, without, with, l, both
+	real rowvector h
+	real scalar n, f, last, portion, k, r, v
+	n = rows(i)
+	f = t.n-j
+	last = cols(t.N)
+	if (f<0) {
+		y.l = -_igras_half(V)
+		y.p = y.M = y.A = J(n,0,0)
+		return(y)
+	}
+	portion = _igras_portion(V)
+	if (n>portion) {
+		y.l = J(n,1,.)
+		y.p = J(n,f+1,.)
+		y.M = J(n,(t.m+1)*(f+1),.)
+		y.A = J(n,last*(f+1)^2,.)
+		for (k=1; k<=n; k=k+portion) {
+			r = min((k+portion-1,n))
+			x = _igras_walk(t,_igras_some_rows(V,k,r),j,i[|k \ r|])
+			y.l[|k \ r|] = x.l
+			y.p[|k,1 \ r,.|] = x.p
+			y.M[|k,1 \ r,.|] = x.M
+			y.A[|k,1 \ r,.|] = x.A
+		}
+		return(y)
+	}
+	to = (*t.way[j])[i,.]
+	off = _igras_which(to[.,1])
+	on = _igras_which(to[.,2])
+	// Behind the flag stand the f later ones, h and the units.
+	s = _igras_set(V,on,(f ? cols(*V[1]) : 2),1)
+	x = _igras_walk(t,_igras_next(V,off,s.V),j+1,to[off,1] \ to[on,2])
+	// Rows of x for both ways of every node; a row of zeros is added for the
+	// ways that no pattern takes.
+	r = rows(off)+rows(on)+1
+	without = with = J(n,1,r)
+	without[off,1] = runningsum(J(rows(off),1,1))
+	with[on,1] = rows(off):+runningsum(J(rows(on),1,1))
+	_igras_behind(s,x.M[with[on,1],.],x.A[with[on,1],.],t.N,gain=.,own=.,
+		cross=.)
+	x.p = x.p \ J(1,cols(x.p),0)
+	x.M = x.M \ J(1,cols(x.M),0)
+	x.A = x.A \ J(1,cols(x.A),0)
+	gain = (gain \ J(1,cols(gain),0))[with:-rows(off),.]
+	own = (own \ J(1,cols(own),0))[with:-rows(off),.]
+	cross = (cross \ J(1,cols(cross),0))[with:-rows(off),.]
+	// Weights of the two ways
+	l = x.l \ -1e300
+	l[with[on,1],1] = (l[with[on,1],1]:+t.odds[j])-ln(s.d)/2
+	w = l[without],l[with]
+	l = rowmax(w)
+	w = exp(w:-l)
+	both = rowsum(w)
+	y.l = l + ln(both)
+	w = w:/both
+	// Averages of both ways
+	M = x.M[with,.]
+	y.p = w[.,2],w[.,1]:*x.p[without,.]+w[.,2]:*x.p[with,.]
+	y.M = w[.,2]:*gain,w[.,1]:*x.M[without,.]+w[.,2]:*M
+	y.A = _igras_joined(w[.,2]:*own,w[.,2]:*cross,
+		w[.,1]:*x.A[without,.]+w[.,2]:*x.A[with,.])
+	// Difference between the errors of the two ways
+	e = gain[.,1]
+	if (f) {
+		h = (0..f-1)*(t.m+1):+1
+		e = e,M[.,h]-x.M[without,h]
+	}
+	both = w[.,1]:*w[.,2]
+	for (v=1; v<=f+1; v++) {
+		h = last*((v-1)*(f+1):+(1..f+1))
+		y.A[.,h] = y.A[.,h] + (both:*e[.,v]):*e
+	}
+	return(y)
+}
+
+// States that are near to a state of a sum with n states, a row for each state
+// (see _igras_model() for their order). Up to five: all other states. More:
+// those that change the flag of one report, and the one in which the table is
+// wrong, which has no reports wrong or all of them as near states.
+real matrix _igras_near(real scalar n)
+{
+	real matrix x
+	real colvector k
+	real scalar j, bit
+	k = 0::n-1
+	x = J(n,0,.)
+	if (n<=5) {
+		for (j=1; j<n; j++) x = x,mod(k:+j,n):+1
+		return(x)
+	}
+	for (bit=1; 2*bit<=n; bit=2*bit) {
+		x = x,k+bit*(1:-2*mod(floor(k/bit),2)):+1
+	}
+	if (n==bit) return(x)
+	x[n,.] = 1,J(1,cols(x)-1,n-1)
+	return((x,(J(n-1,1,n) \ n-1)))
+}
+
+// Digits of the sum j in the numbers of patterns: its state less 1.
+real colvector _igras_digits(struct _igras_weighed scalar w,
+	real colvector no, real scalar j)
+{
+	return(mod(floor(no/w.unit[j]),2^w.bits[j]))
+}
+
+// The near patterns of the patterns no, a row for each of them.
+real matrix _igras_around(struct _igras_weighed scalar w, real colvector no)
+{
+	real matrix x
+	real colvector k
+	real scalar j
+	x = J(rows(no),rows(w.of),.)
+	for (j=1; j<=rows(w.size); j++) {
+		k = _igras_digits(w,no,j)
+		x[.,_igras_which(w.of:==j)'] =
+			no:+((*w.near[j])[k:+1,.]:-1:-k)*w.unit[j]
+	}
+	return(x)
+}
+
+// Places of the patterns x among the weighed ones, 0 if they are not there.
+// They stand in a table (key) with a prime number of lines: at the line that
+// their number gives, or after some steps, whose size it gives, too.
+real colvector _igras_find(struct _igras_weighed scalar w, real colvector x)
+{
+	real colvector at, i, line, key, on
+	at = J(rows(x),1,0)
+	i = 1::rows(x)
+	line = mod(x,rows(w.key)):+1
+	while (1) {
+		key = w.key[line]
+		on = _igras_which(key:==x[i])
+		if (rows(on)) at[i[on]] = w.place[line[on]]
+		on = _igras_which((key:!=x[i]) :& (key:>=0))
+		if (!rows(on)) return(at)
+		i = i[on]
+		line = _igras_step_on(line[on],x[i],rows(w.key))
+	}
+}
+
+real colvector _igras_step_on(real colvector line, real colvector x,
+	real scalar n)
+{
+	real colvector next
+	next = line + mod(x,n-2):+1
+	return(next - n*(next:>n))
+}
+
+// Weighs the patterns x that are new, if there is room for them: at most 3^13
+// patterns are weighed. Returns 0 if there is none.
+real scalar _igras_enter(struct _igras_branches scalar t,
+	struct _igras_weighed scalar w, real colvector x)
+{
+	real colvector fresh, i, line, on
+	real scalar n
+	fresh = select(x,!_igras_find(w,x))
+	if (!rows(fresh)) return(1)
+	fresh = uniqrows(fresh)
+	n = rows(w.no)
+	if (n+rows(fresh)>1594323) return(0)
+	w.no = w.no \ fresh
+	w.logs = w.logs \ _igras_scanned(t,fresh)
+	w.done = w.done \ J(rows(fresh),1,0)
+	w.peak = w.peak \ J(rows(fresh),1,0)
+	i = 1::rows(fresh)
+	line = mod(fresh,rows(w.key)):+1
+	while (1) {
+		// Of several patterns for the same free line one gets it.
+		on = _igras_which(w.key[line]:<0)
+		if (rows(on)) w.key[line[on]] = fresh[i[on]]
+		on = _igras_which(w.key[line]:==fresh[i])
+		if (rows(on)) w.place[line[on]] = n:+i[on]
+		on = _igras_which(w.key[line]:!=fresh[i])
+		if (!rows(on)) return(1)
+		i = i[on]
+		line = _igras_step_on(line[on],fresh[i],rows(w.key))
+	}
+}
+
+// The probable ones of too many patterns.
+//
+// A near pattern changes one sum to a near state. The search starts from the
+// pattern without a wrong figure and follows good patterns: it weighs all that
+// are near to them, first those of the best pattern, then of all patterns
+// within 5, 10, 15 and 20 of the best one. A pattern that is better than all
+// near ones is a peak. Other peaks can differ in many sums, and all patterns
+// in between can be improbable. So the search also takes all states of one sum
+// in every peak, and climbs: it changes one sum, and then others, as long as
+// this makes the pattern better. At most 3^13 patterns are weighed, the best
+// ones are followed first, and patterns with equal weights together: their
+// order would depend on rounding. Results are the numbers of the patterns,
+// their log weights, and which ones have been followed (done).
+void _igras_probable(struct _igras_branches scalar t, real colvector size,
+	real colvector bits, real colvector unit, struct _igras_weighed scalar w)
+{
+	real colvector window, good, now, x, l, y
+	real scalar k, j, number, room, portion, least
+	w.size = size
+	w.bits = bits
+	w.unit = unit
+	w.near = J(rows(size),1,NULL)
+	w.of = J(0,1,.)
+	for (j=1; j<=rows(size); j++) {
+		w.near[j] = &(_igras_near(size[j]))
+		w.of = w.of \ J(cols(*w.near[j]),1,j)
+	}
+	number = rows(w.of)
+	w.no = w.logs = w.done = w.peak = J(0,1,.)
+	w.key = J(4194301,1,-1)
+	w.place = J(4194301,1,0)
+	(void) _igras_enter(t,w,0)
+	window = 1e-6 \ 5 \ 10 \ 15 \ 20
+	for (k=1; k<=rows(window); k++) {
+		while (1) {
+			good = w.logs:>=max(w.logs)-window[k]
+			now = _igras_which(good :& !w.done)
+			if (rows(now)) {
+				room = floor((1594323-rows(w.no))/number)
+				if (rows(now)>room) {
+					if (room<1594.323) return
+					least = sort(w.logs[now],-1)[room+1]
+					now = select(now,w.logs[now]:>least+1e-6)
+					if (!rows(now)) return
+				}
+				x = vec(_igras_around(w,w.no[now]))
+				(void) _igras_enter(t,w,x)
+				w.done[now] = J(rows(now),1,1)
+				l = w.logs[now]
+				y = colmax(rowshape(w.logs[_igras_find(w,x)],number))'
+				w.peak[now] = y:<=l+1e-9*_igras_larger(abs(l),1)
+				continue
+			}
+			now = _igras_which(good :& w.peak)
+			if (!rows(now)) break
+			portion = max((1,floor(1594323/number^2)))
+			if (rows(now)>portion) {
+				now = now[order((-round(1e6*w.logs[now]),w.no[now]),(1,2))]
+				now = now[|1 \ portion|]
+			}
+			w.peak[now] = J(rows(now),1,0)
+			if (!_igras_rise(t,w,w.no[now])) {
+				w.done[now] = J(rows(now),1,0)
+				return
+			}
+		}
+	}
+}
+
+// The search climbs from the peaks no. Returns 0 if there is no room.
+real scalar _igras_rise(struct _igras_branches scalar t,
+	struct _igras_weighed scalar w, real colvector no)
+{
+	real matrix x, stay, y
+	real colvector all, at, fixed, l, top, on, i
+	real scalar number, j
+	number = rows(w.of)
+	at = vec(_igras_around(w,no))
+	all = at
+	for (j=1; j<=rows(w.size); j++) {
+		if (w.size[j]<=5) continue
+		x = (no-_igras_digits(w,no,j)*w.unit[j])#J(w.size[j],1,1)
+		all = all \ x + J(rows(no),1,1)#((0::w.size[j]-1)*w.unit[j])
+	}
+	if (!_igras_enter(t,w,all)) return(0)
+	fixed = w.of#J(rows(no),1,1)
+	l = w.logs[_igras_find(w,at)]
+	while (rows(at)) {
+		x = _igras_around(w,at)
+		stay = J(1,number,fixed):==w.of'
+		x = x:*!stay + at:*stay
+		if (!_igras_enter(t,w,vec(x))) return(0)
+		y = rowshape(w.logs[_igras_find(w,vec(x))],number)'
+		top = rowmax(y)
+		on = _igras_which(top:>l+1e-9*_igras_larger(abs(l),1))
+		i = _igras_column(y:>=top-1e-9*_igras_larger(abs(top),1))
+		at = colshape(x,1)[(on:-1)*number+i[on,1],1]
+		l = top[on,1]
+		fixed = fixed[on,1]
+	}
+	return(1)
+}
+
+// Orthogonal steps (Householder) after which only the rows that are returned
+// have values in the first n columns of V. With the largest column and the
+// largest element of it first, rows of very different size keep their digits.
+// A power of two (unit), which changes no digit, keeps the squares within the
+// range of the computer.
+real matrix _igras_compact(real matrix V, real scalar n)
+{
+	real matrix all, now, part, whole
+	real colvector open, left, done, x
+	real scalar i, j, size, unit
+	all = V
+	open = 1::rows(V)
+	left = 1::n
+	done = J(0,1,.)
+	while (rows(open) & rows(left)) {
+		now = all[open,.]
+		size = max(abs(now[.,left]))
+		if (!size) break
+		// 2^k would not be exact for large k. Numbers out of range are missing.
+		unit = 1
+		while (unit<=size/2 & unit<.) unit = 2*unit
+		while (unit>size) unit = unit/2
+		part = now[.,left]/unit
+		j = _igras_first(colsum(part:*part)')
+		x = part[.,j]
+		i = _igras_first(abs(x))
+		x[i] = x[i] + sign(x[i])*sqrt(sum(x:*x))
+		size = 2/sum(x:*x)
+		whole = abs(now) + abs(x)*(abs(x)'*abs(now))*size
+		now = _igras_trim(now-x*(x'*now)*size,whole,1e-10)
+		all[open,.] = now
+		done = done \ open[i]
+		open = open[_igras_which((1::rows(open)):!=i),1]
+		all[open,left[j]] = J(rows(open),1,0)
+		left = left[_igras_which((1::rows(left)):!=j),1]
+	}
+	return(all[done,.])
+}
+
+// ---- More patterns than can be added up ----------------------------------
+
+// The search for the most probable pattern and the comparison of the sums with
+// each other use M = X'X and v = X'h, which are quick to change but lose
+// digits if subtotals are very precise. So here (f, Y, h) their standard errors
+// are at least 1/100 of that of the table. on: rows of the reports in Y,
+// effect: change of the sums by the errors of the flags, rest: variances of
+// the sums if all figures are right, R = X'Y', member: flags of every sum.
+struct _igras_flags scalar _igras_rough(struct _igras_flags scalar D,
+	real matrix G, real colvector f, real matrix Y, real colvector on,
+	real colvector h)
+{
+	struct _igras_flags scalar r
+	real matrix hat
+	real colvector its, coef
+	real scalar j
+	r = D
+	r.X = Y[on,.]'*D.C
+	r.M = r.X'*r.X
+	r.v = r.X'*h
+	r.R = r.X'*Y'
+	hat = G*(Y[on,.]*Y[on,.]')
+	coef = D.coef
+	if (D.tables) {
+		its = D.at[|D.reports+1 \ rows(D.at)|]
+		coef[|D.reports+1 \ rows(D.at)|] =
+			f[its]:*f[its]:*D.jump[its]:/diagonal(G)[its]
+	}
+	r.effect = hat[.,D.at]:*coef'
+	r.rest = f:*f:*diagonal(hat)
+	r.member = J(rows(D.at),rows(D.size),0)
+	for (j=1; j<=rows(D.size); j++) {
+		r.member[*D.flags[j],j] = J(rows(*D.flags[j]),1,1)
+	}
+	return(r)
 }
 
 // One pattern as the base (state at[j] of the sum j). The others are described
@@ -2166,30 +3171,6 @@ pointer(struct _igras_pattern scalar) scalar _igras_with(
 	U = J(0,1,.)
 	for (j=1; j<=rows(on); j++) U = U \ *base.sets[D.start[on[j]]+to[j]]
 	return(_igras_changed(base,U))
-}
-
-// All patterns of the sums on; the state of the first one runs fastest.
-pointer(struct _igras_pattern scalar) colvector _igras_every(
-	struct _igras_flags scalar D, struct _igras_base scalar base,
-	real colvector on)
-{
-	pointer(struct _igras_pattern scalar) colvector x
-	real colvector n, to
-	real scalar number, i, k
-	n = D.size[on,1]
-	number = 1
-	for (k=1; k<=rows(n); k++) number = number*n[k]
-	x = J(number,1,NULL)
-	to = J(rows(n),1,1)
-	for (i=1; i<=number; i++) {
-		x[i] = _igras_with(D,base,to,on)
-		for (k=1; k<=rows(n); k++) {
-			to[k] = to[k]+1
-			if (to[k]<=n[k]) break
-			to[k] = 1
-		}
-	}
-	return(x)
 }
 
 // Which sums are not independent of each other? The log weight of two flags
@@ -2376,90 +3357,6 @@ struct _igras_found scalar _igras_search(struct _igras_flags scalar D)
 	return(f)
 }
 
-// The rows of x that are not among the rows of known, each of them once, in
-// their order.
-real matrix _igras_unseen(real matrix known, real matrix x)
-{
-	real matrix all
-	real colvector first, place
-	real scalar n, k
-	n = rows(known)
-	k = cols(x)
-	all = (known \ x),(1::n+rows(x))
-	all = all[order(all,1..k+1),.]
-	first = J(rows(all),1,1)
-	if (rows(all)>1) {
-		first[|2 \ .|] = rowsum(all[|2,1 \ .,k|]:!=
-			all[|1,1 \ rows(all)-1,k|]):>0
-	}
-	place = _igras_which(first :& (all[.,k+1]:>n))
-	return(x[sort(all[place,k+1],1):-n,.])
-}
-
-// Patterns of the sums on that count, the other sums as in the base. From the
-// known ones all changes of one sum are looked at, first from patterns with at
-// least 1/10 of the largest weight, then 1/100 and so on, until there are 4096.
-pointer(struct _igras_pattern scalar) colvector _igras_window(
-	struct _igras_flags scalar D, struct _igras_found scalar f,
-	real colvector on)
-{
-	pointer(struct _igras_pattern scalar) colvector out, next
-	real matrix known, more
-	real colvector inside, column, to, now, l, open, here, i
-	real scalar number, q, r, n, cut
-	inside = column = J(rows(D.size),1,0)
-	inside[on] = J(rows(on),1,1)
-	column[on] = 1::rows(on)
-	number = 1 + rows(f.ends)
-	for (q=1; q<=rows(f.pairs); q++) number = number + rows(*f.two[q])
-	known = J(number,rows(on),.)
-	known[1,.] = f.base.at[on,1]'
-	n = 1
-	for (r=1; r<=rows(f.ends); r++) {
-		to = f.ends[r,.]'
-		if (all(inside :| (to:==f.base.at))) known[++n,.] = to[on,1]'
-	}
-	for (q=1; q<=rows(f.pairs); q++) {
-		if (!inside[f.pairs[q,1]] | !inside[f.pairs[q,2]]) continue
-		now = _igras_which(_igras_logs(*f.two[q]):>=ln(1e-8))
-		for (r=1; r<=rows(now); r++) {
-			to = _igras_put(f.base.at,f.pairs[q,.]',
-				_igras_split(now[r],D.size[f.pairs[q,1]]))
-			known[++n,.] = to[on,1]'
-		}
-	}
-	known = _igras_unseen(J(0,rows(on),.),known[|1,1 \ n,rows(on)|])
-	out = J(rows(known),1,NULL)
-	for (r=1; r<=rows(out); r++) out[r] = _igras_with(D,f.base,known[r,.]',on)
-	l = _igras_logs(out)
-	open = J(rows(l),1,1)
-	here = _igras_which(inside[D.of,1])
-	for (cut=1; cut<=8; cut++) {
-		while (1) {
-			now = _igras_which(open :& (l:>=max(l)-cut*ln(10)))
-			if (!rows(now)) break
-			open[now] = J(rows(now),1,0)
-			// All changes of one sum, pattern by pattern
-			more = known[now,.]#J(rows(here),1,1)
-			for (r=1; r<=rows(here); r++) {
-				i = (0::rows(now)-1)*rows(here):+r
-				more[i,column[D.of[here[r]]]] = J(rows(i),1,D.no[here[r]])
-			}
-			more = _igras_unseen(known,more)
-			if (rows(known)+rows(more)>4096) return(out)
-			next = J(rows(more),1,NULL)
-			for (r=1; r<=rows(next); r++) {
-				next[r] = _igras_with(D,f.base,more[r,.]',on)
-			}
-			known = known \ more
-			out = out \ next
-			l = l \ _igras_logs(next)
-			open = open \ J(rows(next),1,1)
-		}
-	}
-	return(out)
-}
-
 // Largest change e of a sum: v is its variance.
 real scalar _igras_most(real matrix e, real colvector v)
 {
@@ -2477,85 +3374,182 @@ pointer(struct _igras_some scalar) scalar _igras_counted(
 	return(&s)
 }
 
-// Patterns for the averages. Up to 4096 patterns are all added up. Otherwise
-// the sums are divided into groups. The link of two sums is the largest
-// difference between their joint result, the others as in the base, and that
-// of the two one by one: probability, mean of a sum (in standard errors),
-// standard error (relative). Links above 0.01 lead to one group. Within a
-// group the patterns are added up, all of them (up to 256) or those that
-// count. The changes that the groups bring are added; two sums of different
-// groups add what they change together beyond the two one by one.
-pointer(struct _igras_some scalar) colvector _igras_groups(
-	struct _igras_flags scalar D, struct _igras_base scalar base)
+// How far sums depend on each other. one, two: the changes of one sum and of
+// two sums with their probabilities, e1: what those of one sum change, see
+// _igras_shift(). The link of two sums is the largest difference between their
+// joint result, the others as in the base, and that of the two one by one:
+// probability, mean of a sum (in standard errors), standard error (relative).
+// Some patterns with two or more changed sums are more probable than their
+// parts: their sums are linked by the probability of the pattern, and with
+// every other sum by what the pattern changes for it.
+real matrix _igras_links(struct _igras_flags scalar D,
+	struct _igras_found scalar f,
+	pointer(struct _igras_some scalar) colvector one,
+	pointer(struct _igras_some scalar) colvector two)
+{
+	struct _igras_base scalar there
+	pointer(struct _igras_pattern scalar) colvector x
+	pointer(real matrix) colvector e1
+	real matrix link, joint, e
+	real colvector l1, l2, now, at, to, on, other, p
+	real scalar number, step, i, j, k, q, r, c
+	number = rows(D.size)
+	link = J(number,number,0)
+	e1 = J(number,1,NULL)
+	for (j=1; j<=number; j++) {
+		e1[j] = &(_igras_shift(f.base,one[j]->x,one[j]->p))
+	}
+	l1 = _igras_logs(f.one)
+	step = 1e-9*max((1,abs(f.base.l)))
+	joint = f.ends
+	for (q=1; q<=rows(f.pairs); q++) {
+		i = f.pairs[q,1]
+		j = f.pairs[q,2]
+		p = two[q]->p
+		e = _igras_shift(f.base,two[q]->x,p)
+		link[i,j] = max((sum(abs(p-vec((one[i]->p)*(one[j]->p)')))/2,
+			_igras_most(e-*e1[i]-*e1[j],f.base.rest+e[.,2])))
+		l2 = _igras_logs(*f.two[q])
+		now = _igras_which(l2:>ln(.001))
+		for (r=1; r<=rows(now); r++) {
+			at = D.start[f.pairs[q,.]'] + _igras_split(now[r],D.size[i])
+			if (l2[now[r]]<=max(l1[at])+step) continue
+			joint = joint \ _igras_put(f.base.at,(i \ j),D.no[at])'
+		}
+	}
+	for (k=1; k<=rows(joint); k++) {
+		to = joint[k,.]'
+		x = _igras_with(D,f.base,to,1::number)
+		c = invlogit(x->l)
+		if (c<=.001) continue
+		on = _igras_which(to:!=f.base.at)
+		other = _igras_which(to:==f.base.at)
+		e = _igras_shift(f.base,x,c)
+		link[on,on] = _igras_larger(link[on,on],
+			max((c,_igras_most(e,f.base.rest+e[.,2]))))
+		there = _igras_rebase(D,to)
+		for (r=1; r<=rows(other); r++) {
+			j = other[r]
+			x = J(D.size[j],1,NULL)
+			for (q=1; q<=rows(x); q++) {
+				x[q] = _igras_changed(there,*there.sets[D.start[j]+q])
+			}
+			p = _igras_chance(x)
+			e = _igras_shift(there,x,p) - *e1[j]
+			link[j,on] = _igras_larger(link[j,on],
+				c*max((sum(abs(p-(one[j]->p)))/2,
+				_igras_most(e,f.base.rest+(*e1[j])[.,2]))))
+		}
+	}
+	return(_igras_larger(link,link'))
+}
+
+// Groups of sums with links above 0.001: the largest ones first and equal ones
+// together, as long as the group has at most 3^13 patterns.
+real colvector _igras_groups(real matrix link, real colvector size)
+{
+	real matrix open
+	real colvector group, next, label, on, now, l
+	real scalar i, j, q
+	group = 1::rows(size)
+	open = J(0,2,.)
+	l = J(0,1,.)
+	for (j=1; j<rows(size); j++) {
+		on = _igras_which((link[.,j]:>.001) :& (group:>j))
+		open = open \ (J(rows(on),1,j),on)
+		l = l \ link[on,j]
+	}
+	while (rows(l)) {
+		now = l:>=max(l)*(1-1e-6)
+		next = group
+		for (q=1; q<=rows(l); q++) {
+			if (!now[q]) continue
+			i = min((next[open[q,1]],next[open[q,2]]))
+			j = max((next[open[q,1]],next[open[q,2]]))
+			next = next + (i-j)*(next:==j)
+		}
+		label = uniqrows(next)
+		for (q=1; q<=rows(label); q++) {
+			on = _igras_which(next:==label[q])
+			if (sum(ln(size[on]))<=13*ln(3)+1e-9) {
+				group[on] = J(rows(on),1,label[q])
+			}
+		}
+		on = _igras_which(!now)
+		open = open[on,.]
+		l = l[on,1]
+	}
+	return(group)
+}
+
+// Averages over the patterns as in _igras_weigh(), which does all of it for up
+// to 3^13 patterns. With at most 50 flags (the number of a pattern has a binary
+// digit for each) it takes the probable patterns if they hold all but 0.001 of
+// the weight. Otherwise (here) the sums are divided into groups, see
+// _igras_links(). All patterns of a group are added up, the other sums as in
+// the base. The changes that the groups bring are added; two sums of different
+// groups add what they change together beyond the two one by one. The groups
+// are not used if one of their probabilities differs from that of the probable
+// patterns (whole; none if lost is missing) by more than twice the weight that
+// these have lost. rough: result of _igras_rough(), S: covariance matrices of
+// the gaps. more: change of the gains by the pairs of sums, near: the averages
+// are only approximate. More than 0.001 of the weight is lost then, or two
+// groups have a link above 0.001 or sums that change the weights of each other
+// (_igras_coupled).
+struct _igras_mean scalar _igras_average(struct _igras_flags scalar D,
+	real colvector h, pointer(real matrix) rowvector N,
+	pointer(real matrix) rowvector S, struct _igras_flags scalar rough,
+	struct _igras_mean scalar whole)
 {
 	struct _igras_found scalar f
+	struct _igras_mean scalar all, start, x
 	pointer(struct _igras_some scalar) colvector one, two, use
 	pointer(struct _igras_pattern scalar) scalar c
-	pointer(real matrix) colvector e1
-	real matrix e
-	real colvector link, group, room, times, to, on, p1, p2
-	real scalar number, n, i, j, k, q, p
+	pointer(real matrix) colvector still, states
+	pointer(real matrix) rowvector H, near, A
+	real matrix link, apart, B, O, between, side
+	real colvector group, label, on, times, p, center, first, U
+	real scalar number, n, last, lost, i, j, k, q, r, w
+	f = _igras_search(rough)
 	number = rows(D.size)
-	if (sum(ln(D.size))<=ln(4096)+1e-9) {
-		base = _igras_rebase(D,J(number,1,1))
-		return(_igras_counted(_igras_every(D,base,1::number),1))
-	}
-	f = _igras_search(D)
-	base = f.base
-	one = e1 = J(number,1,NULL)
+	last = cols(N)
+	one = J(number,1,NULL)
 	for (j=1; j<=number; j++) {
 		one[j] = _igras_counted(f.one[|D.start[j]+1 \ D.start[j]+D.size[j]|],1)
-		e1[j] = &(_igras_shift(base,one[j]->x,one[j]->p))
 	}
-	n = rows(f.pairs)
-	two = J(n,1,NULL)
-	link = J(n,1,0)
-	for (q=1; q<=n; q++) {
-		i = f.pairs[q,1]
-		j = f.pairs[q,2]
-		two[q] = _igras_counted(*f.two[q],1)
-		p1 = one[i]->p
-		p2 = one[j]->p
-		e = _igras_shift(base,two[q]->x,two[q]->p)
-		link[q] = max((sum(abs((two[q]->p)-vec(p1*p2')))/2,
-			_igras_most(e-*e1[i]-*e1[j],base.rest+e[.,2])))
+	two = J(rows(f.pairs),1,NULL)
+	for (q=1; q<=rows(two); q++) two[q] = _igras_counted(*f.two[q],1)
+	link = _igras_links(rough,f,one,two)
+	group = _igras_groups(link,D.size)
+	apart = J(1,number,group):!=group'
+	lost = max(link:*apart)
+	// The base, and what every group changes
+	still = J(number,1,NULL)
+	for (j=1; j<=number; j++) {
+		still[j] = &((*D.states[j])[f.base.at[j],.])
 	}
-	for (k=1; k<=rows(f.ends); k++) {
-		to = f.ends[k,.]'
-		c = _igras_with(D,base,to,1::number)
-		p = invlogit(c->l)
-		e = _igras_shift(base,c,p)
-		p = max((p,_igras_most(e,base.rest+e[.,2])))
-		on = to:!=base.at
-		for (q=1; q<=n; q++) {
-			if (on[f.pairs[q,1]] & on[f.pairs[q,2]]) link[q] = max((link[q],p))
+	all = start = _igras_weigh(D,h,N,still)
+	label = uniqrows(group)
+	for (k=1; k<=rows(label); k++) {
+		on = _igras_which(group:==label[k])
+		states = still
+		states[on] = D.states[on]
+		x = _igras_weigh(D,h,N,states)
+		lost = max((lost,x.lost))
+		all.p = all.p + (x.p-start.p)
+		all.a = all.a + (x.a-start.a)
+		all.T = all.T + (x.T-start.T)
+		for (i=1; i<=last; i++) {
+			all.A[i] = &(*all.A[i] + (*x.A[i]-*start.A[i]))
 		}
 	}
-	group = 1::number
-	room = ln(D.size)
-	for (q=1; q<=n; q++) {
-		if (link[q]<=.01) continue
-		i = min((group[f.pairs[q,1]],group[f.pairs[q,2]]))
-		j = max((group[f.pairs[q,1]],group[f.pairs[q,2]]))
-		if (i==j) continue
-		group = group + (i-j)*(group:==j)
-		room[i] = room[i]+room[j]
-	}
+	// Two sums of different groups
 	use = J(0,1,NULL)
-	for (k=1; k<=number; k++) {
-		on = _igras_which(group:==k)
-		if (!rows(on)) continue
-		if (rows(on)==1) use = use \ one[k]
-		else if (room[k]<=ln(256)+1e-9) {
-			use = use \ _igras_counted(_igras_every(D,base,on),1)
-		}
-		else use = use \ _igras_counted(_igras_window(D,f,on),1)
-	}
 	times = J(number,1,0)
-	for (q=1; q<=n; q++) {
+	for (q=1; q<=rows(two); q++) {
 		i = f.pairs[q,1]
 		j = f.pairs[q,2]
-		if (link[q]<=1e-6 | group[i]==group[j]) continue
+		if (link[i,j]<=1e-6 | !apart[i,j]) continue
 		use = use \ two[q]
 		times[i] = times[i]+1
 		times[j] = times[j]+1
@@ -2563,33 +3557,15 @@ pointer(struct _igras_some scalar) colvector _igras_groups(
 	for (j=1; j<=number; j++) {
 		if (times[j]) use = use \ _igras_counted(one[j]->x,-times[j])
 	}
-	return(use)
-}
-
-// Averages over the patterns: probability p and mean error a of every flag,
-// mean q.O of the covariance matrices, and for every matrix h of H the mean
-// q.A of O*h*O, to the last one of which the covariance matrix of a between
-// the patterns is added.
-void _igras_average(struct _igras_flags scalar D,
-	pointer(real matrix) rowvector H, struct _igras_doubts scalar q,
-	real colvector p, real colvector a)
-{
-	struct _igras_base scalar base
-	pointer(struct _igras_some scalar) colvector use
-	pointer(struct _igras_pattern scalar) scalar c
-	pointer(real matrix) rowvector near
-	real matrix B, N, between, side
-	real colvector center, first, on, U
-	real scalar n, i, k, r, w
-	use = _igras_groups(D,base)
-	n = rows(D.v)
-	B = base.back
+	n = rows(D.odds)
+	B = f.base.back
 	p = center = J(n,1,0)
-	N = between = J(n,n,0)
-	near = J(1,cols(H),NULL)
-	for (i=1; i<=cols(H); i++) {
+	O = between = J(n,n,0)
+	H = near = A = J(1,last,NULL)
+	for (i=1; i<=last; i++) {
+		H[i] = &(rough.R*(*S[i])*rough.R' + (i==last)*I(n))
 		near[i] = &(B'*(*H[i])*B)
-		q.A[i] = &(J(n,n,0))
+		A[i] = &(J(n,n,0))
 	}
 	for (k=1; k<=rows(use); k++) {
 		first = J(n,1,0)
@@ -2603,116 +3579,187 @@ void _igras_average(struct _igras_flags scalar D,
 			w = w*(use[k]->times)
 			p[U] = p[U,1] :+ w
 			center[U] = center[U,1] + w*(c->b)
-			N[U,U] = N[U,U] + w*(c->N)
+			O[U,U] = O[U,U] + w*(c->N)
 			between[U,U] = between[U,U] + w*((c->b)*(c->b)')
-			for (i=1; i<=cols(H); i++) {
-				(*q.A[i])[U,U] = (*q.A[i])[U,U] +
+			for (i=1; i<=last; i++) {
+				(*A[i])[U,U] = (*A[i])[U,U] +
 					w*((c->N)*(*near[i])[U,U]*(c->N))
 			}
 		}
-		between = between - (use[k]->times)*(first*first')
+		U = _igras_which(first)
+		if (rows(U)) {
+			between[U,U] = between[U,U] -
+				(use[k]->times)*(first[U,1]*first[U,1]')
+		}
 	}
-	for (i=1; i<=cols(H); i++) {
-		side = base.O*(*H[i])*B*N*B'
-		q.A[i] = &(base.O*(*H[i])*base.O + side + side' + B*(*q.A[i])*B')
-	}
-	i = cols(H)
-	q.A[i] = &(*q.A[i] + B*between*B')
-	q.O = base.O + B*N*B'
-	p = p:*!base.z + (1:-p):*base.z
+	p = all.p + p:*(1:-2*f.base.z)
 	p = _igras_smaller(_igras_larger(p,0),1)
-	a = base.a + B*center
+	if (whole.lost<.) {
+		if (max(abs(whole.p-p))>2*whole.lost) return(whole)
+	}
+	all.p = p
+	all.a = all.a + B*center
+	all.more = B*O*B'*rough.R
+	for (i=1; i<=last; i++) {
+		side = f.base.O*(*H[i])*B*O*B'
+		all.A[i] = &(*all.A[i] + side + side' +
+			B*(*A[i]+(i==last)*between)*B')
+	}
+	all.near = lost>.001 | any(_igras_coupled(rough,f.base) :& apart)
+	return(all)
+}
+
+// A wrong figure can multiply the rounding error of terms that cancel.
+real matrix _igras_effect(struct _igras_noise scalar noise, real matrix Q,
+	real matrix Y)
+{
+	real matrix e
+	e = _igras_out(noise,Q)
+	return(_igras_trim(e*Y',abs(e)*abs(Y)',1e-12))
 }
 
 // Which figure is wrong where a subtotal and the table disagree? The subtotals
-// b (standard errors s, cells L) and the balanced table y with its errors
-// noise. share: prior probabilities, parts: sources of the errors with their
-// covariances, see _igras_sources().
-struct _igras_doubts scalar _igras_doubtful(real colvector y,
-	struct _igras_noise scalar noise, real matrix L, real colvector b,
+// b (standard errors s) and the balanced table y. problem: cells of the
+// subtotals, errors of the table, and size of the values. share: prior
+// probabilities, parts: sources of the errors with their covariances, see
+// _igras_sources(). The mean x of all patterns can miss the limits of the
+// cells, see _igras_within().
+struct _igras_doubts scalar _igras_doubtful(
+	struct _igras_problem scalar problem, real colvector y, real colvector b,
 	real colvector s, real rowvector share,
 	struct _igras_source rowvector parts)
 {
 	struct _igras_doubts scalar q
+	struct _igras_noise scalar noise
 	struct _igras_settled scalar W
 	struct _igras_pull scalar r
 	struct _igras_flags scalar D
-	pointer(real matrix) rowvector N
-	real matrix A, E, Y
-	real colvector use, gap, sure, open, both, on, d, g, f, h, e, z, known
-	real colvector p, a, target
+	struct _igras_mean scalar m
+	pointer(real matrix) rowvector N, S
+	real matrix L, A, E, G, Y, pull
+	real colvector use, gap, rough, sure, open, both, on, d, g, f, h, z, known
+	real colvector shift, rest, bad
 	real scalar k, i
+	noise = problem.noise
+	L = problem.L
 	k = rows(b)
 	A = _igras_into(noise,L')
-	use = colsum(_igras_has(noise,A):!=0)':>0
+	use = colsum(_igras_has(noise,A):^2)':>0
 	gap = b - L*y
+	on = _igras_which((s:>0) :& (abs(gap):>1e100))
+	if (rows(on)) {
+		_igras_stop(459,sprintf("doubt: subtotal %g is too far from the " +
+			"table, check its value and its unit",on[1]))
+	}
+	rough = _igras_rounding(noise,A,problem.size)
 	sure = _igras_which(use :& (s:==0))
 	open = _igras_which(use :& (s:>0))
-	// What the exact subtotals leave: gaps d of the others, errors E and
-	// variances g of their sums (0: exact information determines them)
+	// What the exact subtotals leave of the others: errors E, variances g, gaps
+	// d (g = 0: exact information determines them)
 	W = _igras_settle(noise,A[.,sure],s[sure,1])
-	d = b - L*(y+_igras_out(noise,W.Q*(W.Y'*gap[sure,1])))
-	g = J(k,1,0)
+	pull = _igras_effect(noise,W.Q,W.Y)
+	d = gap - L*(pull*gap[sure,1])
+	E = J(noise.number,0,0)
+	g = J(0,1,.)
 	if (rows(open)) {
 		r = _igras_pulled(noise,W,A[.,open])
 		E = r.e[|1,1 \ noise.number,cols(r.e)|]
-		g[open] = colsum(E:*E)'
+		g = colsum(E:*E)'
+		bad = _igras_which((g:>0) :& (_igras_larger(abs(d[open,1]),
+			s[open,1]):^3 :> 1e300*g))
+		if (rows(bad)) {
+			i = open[bad[1]]
+			if (abs(d[i])>=s[i]) {
+				_igras_stop(459,sprintf("doubt: subtotal %g is too far " +
+					"from the table, check its value and its unit",i))
+			}
+			_igras_stop(459,sprintf("doubt: the standard error of subtotal " +
+				"%g is too large for the table, check its value and its unit",i))
+		}
 	}
-	// Smaller standard errors of the reports would only cost digits.
-	f = _igras_larger(_igras_larger(s,1e-4*sqrt(g)),1e-4*abs(d):*(g:>0))
-	both = sure \ open
+	// A sum that exact information determines says nothing about the others.
+	on = open[_igras_which(g:>0),1]
+	both = sure \ on
+	// Smaller standard errors of the reports would only cost digits: the logs
+	// of the weights grow with (d/f)^2, and what the other subtotals add to
+	// them has to stay visible.
+	f = s
+	if (rows(open)) {
+		f[open] = _igras_larger(_igras_larger(s[open,1],1e-6*sqrt(g)),
+			1e-6*abs(d[open,1]):*(g:>0))
+	}
+	// Independent combinations h of the gaps for the standard errors f
 	W = _igras_settle(noise,A[.,both],f[both,1])
 	Y = J(k,cols(W.Y),0)
 	if (rows(both)) Y[both,.] = W.Y
-	h = e = Y'*gap
-	q.report = q.table = J(k,1,0)
+	h = _igras_trim(Y'*gap,abs(Y)'*rough,1)
+	q.K = _igras_effect(noise,W.Q,Y)
+	q.report = q.table = shift = J(k,1,0)
+	// A sum that exact information determines: only its reports can be wrong.
+	known = (s:>0) :& !use
+	if (rows(open)) known[open] = g:==0
 	if (share[1]>0) {
-		// A sum that exact information determines: only its reports can be
-		// wrong.
-		known = (s:>0) :& (g:==0)
-		z = use:*(Y*h):*s + !use:*editmissing(gap:/s,0)
-		z = ln(share[1]/(1-share[1])/10) :+ .495*z:*z
+		z = _igras_trim(gap,rough,1)
+		rest = rough + abs(L)*(abs(pull)*rough[sure,1])
+		if (rows(open)) z[open] = _igras_trim(d[open,1],rest[open,1],1)
+		z = editmissing(z:/s,0)
+		z = ln(share[1]/(1-share[1])) - ln(10) :+ .495*z:*z
 		q.report = known:*editmissing(invlogit(z),1)
 	}
 	q.s = s
+	q.near = 0
 	q.row = q.coef = J(0,1,.)
-	q.R = J(0,k,0)
-	q.O = J(0,0,0)
-	q.A = N = J(1,length(parts)+1,NULL)
-	for (i=1; i<=cols(q.A); i++) q.A[i] = &(J(0,0,0))
-	on = _igras_which(g:>0)
+	q.T = J(0,k,0)
+	q.A = J(1,length(parts)+1,&(J(0,0,0)))
 	if (rows(on)) {
-		E = E[.,_igras_which(g[open,1]:>0)]
-		D = _igras_model(E'*E,f[on,1],Y[on,.],h,share)
-		q.R = (Y*D.X)'
-		for (i=1; i<=length(parts); i++) N[i] = &(q.R*parts[i].G*q.R')
-		N[i] = &(q.R*(s:*s:*q.R') + I(rows(q.R)))
-		_igras_average(D,N,q,p,a)
-		if (D.reports) q.report[on] = p[|1 \ D.reports|]
-		if (D.tables) q.table[on] = p[D.reports:+D.same,1]
-		q.row = on[D.at,1]
-		q.coef = D.coef
-		e = h + Y[q.row,.]'*(D.coef:*a)
+		E = E[.,_igras_which(g:>0)]
+		G = _igras_trim(E'*E,abs(E)'*abs(E),1e-12)
+		D = _igras_model(G,f[on,1],Y[on,.],share,d[on,1],s[on,1])
 		d = f[on,1]:*f[on,1]
+		S = N = q.A
+		for (i=1; i<=length(parts); i++) S[i] = &(parts[i].G)
+		S[i] = &(diag(s:*s))
+		for (i=1; i<=cols(S); i++) {
+			N[i] = &(_igras_trim(Y'*(*S[i])*Y,abs(Y)'*abs(*S[i])*abs(Y),
+				1e-12))
+		}
+		m.lost = .
+		if (rows(D.odds)<=50) m = _igras_weigh(D,h,N,D.states)
+		m.near = m.lost>.001
+		if (m.near & (rows(D.odds)>50 |
+		              sum(ln(D.size))>13*ln(3)+1e-9)) {
+			f[on] = _igras_larger(f[on,1],1e-2*sqrt(diagonal(G)))
+			W = _igras_settle(noise,A[.,both],f[both,1])
+			E = J(k,cols(W.Y),0)
+			E[both,.] = W.Y
+			z = _igras_trim(E'*gap,abs(E)'*rough,1)
+			m = _igras_average(D,h,N,S,_igras_rough(D,G,f[on,1],E,on,z),m)
+		}
+		q.near = m.near
+		q.A = m.A
+		q.T = m.T*Y'
+		if (rows(m.more)) q.T = q.T + m.more
+		if (D.reports) q.report[on] = m.p[|1 \ D.reports|]
+		if (D.tables) q.table[on] = m.p[D.reports:+D.same,1]
 		q.s[on] = 1:/sqrt((1:-q.report[on,1]):/d +
 			q.report[on,1]:/(d+D.more:*D.more))
+		q.row = on[D.at,1]
+		q.coef = D.coef
+		for (i=1; i<=rows(q.row); i++) {
+			shift[q.row[i]] = shift[q.row[i]] + q.coef[i]*m.a[i]
+		}
 	}
-	// Reports and standard errors that lead to the mean of all patterns, if no
-	// cell misses its limit
-	target = L*(y+_igras_out(noise,W.Q*e)) + q.s:*q.s:*(Y*e)
-	q.b = b
-	if (rows(on)) q.b[on] = target[on,1]
-	q.K = _igras_out(noise,W.Q)*Y'
+	q.x = y + q.K*(gap+shift)
 	return(q)
 }
 
 // Variance that errors of the gaps with the covariance matrix N bring.
-real colvector _igras_brought(real matrix k, real matrix t, real matrix u,
-	real matrix R, real matrix N, real matrix A)
+real colvector _igras_brought(real matrix k, real matrix t, real matrix T,
+	real matrix N, real matrix A)
 {
 	real matrix a
 	a = k*N
-	return(rowsum(a:*k) + 2*rowsum((a*R'):*u) + rowsum((t*A):*t))
+	return(rowsum(a:*k) + 2*rowsum((a*T'):*t) + rowsum((t*A):*t))
 }
 
 // Standard errors with doubt, in the order of _igras_standard(): variance of
@@ -2723,27 +3770,28 @@ real colvector _igras_spread(struct _igras_source rowvector parts,
 	real matrix L, struct _igras_doubts scalar q, real colvector s,
 	real colvector x, real colvector w, real colvector exact)
 {
-	real matrix k, t, u, center
+	real matrix k, t, center
 	real colvector v, d, se
 	real scalar nr, part, i
 	nr = parts[1].nr
 	se = J(0,1,.)
 	for (part=1; part<=3; part++) {
-		k = _igras_part(part,q.K,L,nr)
+		k = _igras_trim(_igras_part(part,q.K,L,nr),
+			_igras_part(part,abs(q.K),L,nr),1e-12)
 		t = k[.,q.row]:*q.coef'
-		u = t*q.O
-		center = k + u*q.R
-		v = _igras_larger(_igras_brought(k,t,u,q.R,diag(s:*s),
+		center = k + t*q.T
+		v = _igras_larger(_igras_brought(k,t,q.T,diag(s:*s),
 			*q.A[cols(q.A)]),0)
 		for (i=1; i<=length(parts); i++) {
 			d = part==1 ? parts[i].cell :
 				(part==2 ? parts[i].line : parts[i].group)
-			d = d + _igras_brought(k,t,u,q.R,parts[i].G,*q.A[i]) -
+			d = d + _igras_brought(k,t,q.T,parts[i].G,*q.A[i]) -
 				2*rowsum(center:*_igras_part(part,parts[i].V,L,nr))
 			v = v + _igras_clean(d,_igras_before(parts[i],part,L))
 		}
 		d = _igras_part(part,q.x-x,L,nr)
-		d = d:*(abs(d):>1e-12*_igras_part(part,w,L,nr))
+		d = d:*(abs(d):>1e-12*_igras_part(part,w,L,nr) +
+			1e-14*_igras_part(part,abs(q.x-x),L,nr))
 		se = se \ sqrt(v+d:*d)
 	}
 	return(se:*!exact)
@@ -3033,14 +4081,14 @@ void _igras_reconcile(string scalar touse)
 	struct _igras_total scalar t
 	struct _igras_source scalar v, source
 	struct _igras_source rowvector parts
-	struct _igras_noise scalar noise
-	struct _igras_step scalar step, other
+	struct _igras_problem scalar problem
+	struct _igras_step scalar step
 	struct _igras_doubts scalar doubt
 	string scalar options
 	string rowvector notes, more, r, c, columns
 	real matrix L, group
 	real colvector b, s, bsub, ssub, lo, hi, fixed, offset, Z, z, net, inner
-	real colvector target, plus, minus, bad, y, w, x, off, held, lines, far
+	real colvector target, plus, minus, bad, y, w, x, off, held, far, miss
 	real colvector u, se, cell, line, part, sums, most, small, slack
 	real rowvector law, share
 	real scalar nr, nc, n, k, tol, level, rc, phi, judged, uncertain
@@ -3063,6 +4111,9 @@ void _igras_reconcile(string scalar touse)
 	L = J(0,nr*nc,.)
 	if (st_local("bsub")!="") {
 		bsub = _igras_vector("bsub",.,touse)
+		if (any(abs(bsub):>1e200)) {
+			_igras_stop(198,"bsub() must be between -1e+200 and 1e+200")
+		}
 		ssub = _igras_stated("sesub",rows(bsub),touse)
 		L = st_matrix(st_local("sub"))
 		if (rows(bsub)==1 & cols(L)==1) L = L'
@@ -3144,12 +4195,21 @@ void _igras_reconcile(string scalar touse)
 		slack = 10*max((tol,1e-10))*
 			_igras_larger(_igras_larger(abs(target),1),most)
 		slack = slack:*(s:==0) + 1e300*(s:>0)
-		slack = _igras_smaller(1e4*small,_igras_both(slack,nr))
+		// GRAS misses the totals by its tolerance, which is absolute for sums
+		// below 1: with cells far below 1 such a miss is no rounding.
+		sums = _igras_of(abs(offset)+w,nr)
+		miss = _igras_smaller(1e-6*sums,_igras_larger(1e-15*sums,
+			abs(target-_igras_of(offset+y,nr))))
 		source = _igras_updated(v,phi*w)
-		lines = v.line+source.line
-		noise = _igras_independent(v,phi*w)
-		step = _igras_subtotals(y,lines,noise,L,inner,ssub,lo,hi,
-			st_local("reports"),small,slack)
+		problem.noise = _igras_independent(v,phi*w,miss)
+		problem.lines = v.line+source.line
+		problem.L = L
+		problem.lo = lo
+		problem.hi = hi
+		problem.tol = small
+		problem.slack = _igras_smaller(1e4*small,_igras_both(slack,nr))
+		problem.size = abs(inner) + L*(abs(offset)+w)
+		step = _igras_subtotals(problem,y,inner,ssub,st_local("reports"))
 		if (step.worst & old.learned.phi<.) {
 			more = sprintf("subtotals and updated table disagree more than " +
 				"the standard errors allow, most of all for subtotal %g: a " +
@@ -3187,10 +4247,13 @@ void _igras_reconcile(string scalar touse)
 	}
 	uncertain = any(ssub) & any(share)
 	if (uncertain) {
-		doubt = _igras_doubtful(y,noise,L,inner,ssub,share,parts)
-		other = _igras_subtotals(y,lines,noise,L,doubt.b,doubt.s,lo,hi,
-			"gls",small,slack)
-		doubt.x = other.x
+		doubt = _igras_doubtful(problem,y,inner,ssub,share,parts)
+		doubt.x = _igras_within(problem,y,doubt.x,doubt.s)
+		if (doubt.near) {
+			more = more,"doubt: too many subtotals depend on each other to " +
+				"add up all patterns of wrong figures, the probabilities are " +
+				"approximate"
+		}
 		far = _igras_which(doubt.report+doubt.table:>.5)
 		if (rows(far)) {
 			more = more,"doubtful subtotals (report or table wrong with a " +

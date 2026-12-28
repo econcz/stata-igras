@@ -799,6 +799,21 @@ matrix V = e(se)
 matrix L = e(lower)
 matrix X = e(X)
 assert reldif(X[1,2]-invnormal(.95)*V[1,2],L[1,2])<1e-12
+* Every level between 0 and 100 counts, without the option that of set level.
+local level = c(level)
+foreach l in .5 5 99.999 "" {
+	if "`l'"=="" {
+		set level 80
+		local l 80
+		quietly igras full, `opts' reports(gls)
+		set level `level'
+	}
+	else quietly igras full, `opts' reports(gls) level(`l')
+	assert reldif(e(rec_level),`l')<1e-14
+	mata: T = st_matrix("e(rec_rows)") \ st_matrix("e(rec_cols)")
+	mata: igras_cert_near(T[.,7],T[.,3]+T[.,5]*invnormal(.5+`l'/200), ///
+		1e-12,"level(`l')")
+}
 
 * Replay shows and keeps all results.
 quietly igras full, `opts' get(w) double
@@ -986,8 +1001,10 @@ igras_cert_fails 198 "reports() must be huber, gls or bounded" "`tables'" ///
 	"`tables' reports(ols)" "`opts'"
 igras_cert_fails 198 "conflict() must be error or rescale" "`tables'" ///
 	"`tables' conflict(mean)" "`opts'"
-igras_cert_fails 198 "level() must be between" "`tables'" ///
-	"`tables' level(5)" "`opts'"
+foreach bad in 0 100 -5 100.5 . x "90 95" {
+	igras_cert_fails 198 "level() must be a number between 0 and 100" ///
+		"`tables'" "`tables' level(`bad')" "`opts'"
+}
 igras_cert_fails 198 "positive grasiterations()" "grasiterations(20000)" ///
 	"grasiterations(0)" "`opts'"
 program drop igras_cert_fails
@@ -1458,7 +1475,7 @@ capture igras full, brow(R) bcol(C) ival(v1-v3) serow(.0001) secol(.0001)
 assert _rc==459
 
 * Version 2.1: doubt, bounded weights, the note on subtotals that do not fit,
-* intervals that end at a known sign. igras_cases3.csv holds 71 calls.
+* intervals that end at a known sign. igras_cases3.csv holds 108 calls.
 findfile igras_cases3.csv
 local cases `"`r(fn)'"'
 mata:
@@ -1492,11 +1509,15 @@ void igras_cert_third(string matrix saved, string scalar name)
 	igras_cert_near(igras_cert_named("doubtful subtotals"),
 		igras_cert_table(select(z,z[.,2]:=="note_doubtful")),0,
 		name+", doubtful subtotals")
+	igras_cert_near(strpos(st_global("e(rec_notes)"),
+		"too many subtotals depend on each other")>0,
+		igras_cert_table(select(z,z[.,2]:=="note_approximate")),0,
+		name+", approximate probabilities")
 }
 end
 mata: saved = igras_cert_read(st_local("cases"))
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
-assert `: word count `names''==71
+assert `: word count `names''==108
 foreach name of local names {
 	mata: igras_cert_case(igras_cert_whole(saved,"`name'"),"`name'")
 	quietly igras full, `opts'
@@ -1537,28 +1558,44 @@ end
 mata:
 // d: reports less the table, g: variance of the sum for the weights, wide: that
 // of its errors. Mean, variance, probabilities of each report and of the table.
+// The covariance matrix of d is all+diag(own). It is almost singular if all is
+// large, so its inverse and its determinant come from their formulas.
 real rowvector igras_cert_by_hand(real colvector d, real colvector se,
 	real rowvector share, real scalar g, real scalar wide)
 {
-	real matrix flags, S
-	real colvector l, m, v, own
-	real rowvector K, prior, w
-	real scalar n, i, jump, more
+	real matrix flags
+	real colvector far, wrong, l, m, v, own
+	real rowvector K, odds, w
+	real scalar n, i, h, jump, more, all, part, mid
 	n = rows(d)
-	jump = 99*(g+1/mean(1:/(se:^2)))
+	// Variances of the errors of wrong figures: usually a difference of ten
+	// standard errors, beyond that the whole distance
+	h = 1/mean(1:/(se:^2))
+	far = (d:^2)-100*(g:+(se:^2))
+	far = far:*(far:>0)
+	wrong = (99*(g+h)):+far
+	jump = 99*(g+h)+max(far)
+	// Prior odds. Reports that are more than ten times less precise than the
+	// table say little about it.
+	odds = J(1,n,share[1]),share[2]
+	odds = odds:/(1:-odds)
+	odds[n+1] = odds[n+1]*min((1,10*sqrt(g/h)))^4
 	// Table and report of the same sum are never both wrong.
 	flags = mod(floor((0::(2^(n+1)-1))*(1:/(2:^(0..n)))),2)
 	m = rowsum(flags[.,1..n]):>0
 	flags = select(flags,!(m:&flags[.,n+1]))
-	prior = J(1,n,share[1]),share[2]
 	l = m = v = J(rows(flags),1,0)
 	for (i=1; i<=rows(flags); i++) {
-		own = se:^2+jump*flags[i,1..n]'
+		own = (se:^2)+(wrong:*flags[i,1..n]')
 		more = jump*flags[i,n+1]
-		S = J(n,n,g+more)+diag(own)
-		K = (g+more)*colsum(invsym(S))
-		l[i] = sum(ln(flags[i,.]:*prior+(1:-flags[i,.]):*(1:-prior)))-
-			(ln(det(S))+d'*invsym(S)*d)/2
+		all = g+more
+		// part, mid: total of the weights 1/own and mean of d with them
+		part = sum(1:/own)
+		mid = sum(d:/own)/part
+		K = (all:/own)'/(1+all*part)
+		l[i] = sum(flags[i,.]:*ln(odds))-
+			(sum(ln(own))+ln(1+all*part)+
+			sum(((d:-mid):^2):/own)+mid^2/(all+1/part))/2
 		m[i] = K*d
 		v[i] = (1-sum(K))^2*(wide+more)+(K:^2)*own
 	}
@@ -1572,13 +1609,15 @@ void igras_cert_average(real matrix old, real rowvector share, real scalar g,
 {
 	real matrix T
 	real rowvector a
-	real scalar n
+	real scalar n, mean
 	T = st_matrix("e(rec_subtotals)")
 	n = rows(T)
 	a = igras_cert_by_hand(old[.,1]:-400,old[.,2],share,g,wide)
 	igras_cert_near(T[.,(1,2,3,4,8)],old[.,(1,2,3,4,8)],0,"average, table")
-	igras_cert_near(T[.,5],sqrt(a[2]:+((400+a[1]):-old[.,3]):^2),1e-9,
-	                "average, se")
+	// Every cell keeps 1/10,000 of its size, so the sum is at most
+	// 800 - 4*0.01.
+	mean = min((400+a[1],799.96))
+	igras_cert_near(T[.,5],sqrt(a[2]:+(mean:-old[.,3]):^2),1e-9,"average, se")
 	igras_cert_near(T[.,9],a[3..(n+2)]',1e-9,"average, p_report")
 	igras_cert_near(T[.,10],J(n,1,a[n+3]),1e-9,"average, p_table")
 }
@@ -1591,8 +1630,8 @@ quietly igras_cert_hand 401 1e7
 matrix T = e(rec_subtotals)
 scalar wide = T[1,5]^2
 foreach value in 410 420 430 440 460 500 "430 430" "440 440" "440 400" ///
-	"440 360" "420 430 460" {
-	foreach se in 4 1 "2 5 9" {
+	"440 360" "420 430 460" 1e4 "4e5 403" "403 4e4 398" "700 1000" {
+	foreach se in 4 1 "2 5 9" 150 1e3 "1e5 4 2" "100 1 1" {
 		quietly igras_cert_hand "`value'" "`se'"
 		mata: old = st_matrix("e(rec_subtotals)")
 		foreach share in ".02 .02" ".2 .2" ".05 .3" {
@@ -1637,10 +1676,10 @@ mata: igras_cert_near(st_matrix("e(rec_subtotals)"),st_matrix("P"),0,"replay")
 * A prior share of zero rules an explanation out.
 quietly igras_cert_hand 500 4 doubt(.05 0)
 matrix T = e(rec_subtotals)
-assert T[1,10]==0 & T[1,9]>.99
+assert T[1,10]==0 & T[1,9]>.99 & T[1,9]<.
 quietly igras_cert_hand 500 4 doubt(0 .05)
 matrix T = e(rec_subtotals)
-assert T[1,9]==0 & T[1,10]>.99
+assert T[1,9]==0 & T[1,10]>.99 & T[1,10]<.
 
 * Wrong values are explained, also without the other new options.
 mata: igras_cert_case(saved,"usual")
@@ -1656,7 +1695,9 @@ igras_cert_says 198 "reports() must be huber, gls or bounded" ///
 foreach name in c_sub c_bsub c_sesub {
 	mata: st_matrix("`name'",st_matrix("`name'")[J(11,1,1)\2\3,.])
 }
-igras_cert_says 198 "more than 10 subtotals report the same sum" `opts' doubt
+local same doubt: more than 10 subtotals report the same sum of cells,
+local same `same' or sums that exact totals and subtotals tie together
+igras_cert_says 198 "`same'" `opts' doubt
 local ten = 10*"410 "
 capture noisily igras_cert_hand "`ten'410" 4 doubt
 assert _rc==198 & "`e(cmd)'"==""
@@ -1674,6 +1715,286 @@ foreach name in no_subtotal only_exact {
 	assert strpos(`"`e(rec_notes)'"',"nothing was changed")>0
 	matrix D = e(rec_doubt)
 	assert D[1,1]==.05 & D[1,2]==0
+}
+
+* A wrong unit does not make other figures doubtful.
+foreach reports in huber gls bounded {
+	quietly igras_cert_hand 403 4 doubt reports(`reports')
+	matrix T = e(rec_subtotals)
+	scalar right = T[1,5]
+	foreach unit in 10 100 1e3 1e6 1e12 {
+		quietly igras_cert_hand "`=400*`unit'' 403" 4 doubt reports(`reports')
+		matrix T = e(rec_subtotals)
+		assert T[1,9]>.97 & T[1,9]<. & T[2,9]<.005 & T[1,10]<.005
+		if "`reports'"=="huber" assert T[1,5]<1.6*right & right<.
+	}
+}
+* Alone it can be the report or the table, and the error has its size.
+foreach value in 1e4 1e8 1e18 1e92 {
+	quietly igras_cert_hand `value' 4 doubt
+	mata: T = st_matrix("e(rec_subtotals)")
+	mata: igras_cert_near(T[.,(9,10)],(.5,.5),1e-3,"far away, probabilities")
+	mata: igras_cert_near(T[.,5]/`value',.5,.05,"far away, se")
+}
+* So far away that no digit of the other figures is left
+drop _all
+set obs 3
+forvalues j=1/3 {
+	generate double v`j' = 100
+}
+matrix c_brow = J(3,1,300)
+matrix c_h1 = (108,92,100\92,108,100\100,100,100)
+mata: st_matrix("c_sub",I(9)[(1\5),.])
+local opts ival(v1-v3) brow(c_brow) bcol(c_brow) history(c_h1) ///
+	sub(c_sub) bsub(c_bsub) sesub(c_sesub)
+matrix c_bsub = (1e16\104)
+matrix c_sesub = (1\0)
+local far subtotal 1 is too far from the table
+igras_cert_says 459 "`far' to be used: check its value and its unit" ///
+	`opts' reports(gls)
+matrix c_bsub = (1e140\104)
+matrix c_sesub = (2\0)
+igras_cert_says 459 "doubt: `far', check its value and its unit" `opts' doubt
+quietly igras full, `opts'
+matrix X = e(X)
+assert reldif(X[2,2],104)<1e-8
+
+* A very precise but wrong report cannot change an exact cell.
+drop _all
+set obs 2
+generate double v1 = 100
+generate double v2 = 100
+matrix c_brow = (200\200)
+matrix c_h1 = (106,94\94,106)
+matrix c_sub = (1,0,0,0\1,0,0,0)
+matrix c_bsub = (1e160\100)
+matrix c_sesub = (1e-100\0)
+local base ival(v1-v2) brow(c_brow) bcol(c_brow)
+local opts `base' history(c_h1) sub(c_sub) bsub(c_bsub) sesub(c_sesub)
+quietly igras full, `opts' reports(gls)
+matrix X = e(X)
+assert abs(X[1,1]-100)<1e-8
+assert strpos(`"`e(rec_notes)'"',"most of all for subtotal 1:")>0
+foreach b in -1e201 1e201 {
+	matrix c_bsub = (`b'\100)
+	igras_cert_says 198 "bsub() must be between -1e+200 and 1e+200" `opts'
+}
+igras_cert_says 198 "level() must be a number between 0 and 100" ///
+	`base' noimpute level(150)
+
+* A trial outside the range of the computer cannot meet the bounds.
+matrix c_sub = (1,0,0,0)
+matrix c_bsub = (1e200)
+matrix c_sesub = (0)
+foreach u in 1e-106 1e-120 {
+	quietly replace v1 = `u'
+	quietly replace v2 = v1
+	matrix c_brow = J(2,1,2*`u')
+	matrix c_h1 = J(2,2,`u')
+	if `u'==1e-106 {
+		igras_cert_says 459 ///
+			"no table meets the exact totals, exact subtotals and bounds" `opts'
+	}
+	else {
+		igras_cert_says 459 "exact subtotal 1 contradicts the totals" `opts'
+	}
+}
+
+* The variance of the subtotal is close to the smallest positive number.
+quietly replace v1 = 1e-156
+quietly replace v2 = v1
+matrix c_brow = (2e-156\2e-156)
+matrix c_h1 = (1.06e-156,9.4e-157\9.4e-157,1.06e-156)
+matrix c_bsub = (1e-100)
+matrix c_sesub = (1e-100)
+quietly igras full, `opts' doubt
+matrix P = e(rec_subtotals)
+assert abs(P[1,3]/1e-156-1)<1e-8
+assert abs(P[1,5]/6.01082924978e-158-1)<1e-8
+assert abs(P[1,9]-.00333678418465)<1e-8
+
+* Very small prior odds for a report of a known sum.
+drop _all
+set obs 1
+generate double v1 = 1
+matrix c_one = (1)
+local known ival(v1) brow(c_one) bcol(c_one) history(c_one) ///
+	sub(c_one) sesub(1) doubt(1e-323 0)
+quietly igras full, `known' bsub(1)
+matrix P = e(rec_subtotals)
+assert P[1,9]==0
+quietly igras full, `known' bsub(39.8)
+matrix P = e(rec_subtotals)
+assert abs(P[1,9]-.298027213705797)<1e-8
+
+* A redundant exact subtotal must not cost the small block its digits.
+drop _all
+set obs 4
+generate double v1 = _n<=2
+generate double v2 = v1
+generate double v3 = 0
+generate double v4 = 0
+matrix c_L = J(3,16,0)
+matrix c_L[1,1] = 1
+matrix c_L[1,11] = 1
+matrix c_L[2,1] = 1
+matrix c_L[3,11] = 1
+foreach p in 39 40 41 48 200 {
+	scalar c_u = 2^(-`p')
+	quietly replace v3 = c_u*(_n>2)
+	quietly replace v4 = v3
+	matrix c_brow = (2\2\2*c_u\2*c_u)
+	mkmat v1-v4, matrix(c_h1)
+	matrix c_b = 1.125*(1+c_u\1\c_u)
+	foreach ix in "1,2,3" "3,1,2" "1,2,3,3" {
+		mata: st_matrix("c_sub",st_matrix("c_L")[(`ix'),.])
+		mata: st_matrix("c_bsub",st_matrix("c_b")[(`ix'),.])
+		quietly igras full, ival(v1-v4) brow(c_brow) bcol(c_brow) ///
+			history(c_h1) sub(c_sub) bsub(c_bsub) sesub(0) level(90)
+		matrix X = e(X)
+		assert abs(X[1,1]-1.125)<1e-8
+		assert abs(X[3,3]/c_u-1.125)<1e-8
+	}
+}
+scalar drop c_u
+
+* Two sums of four cells whose errors are independent.
+capture program drop igras_cert_two
+program igras_cert_two
+	args b u se only
+	drop _all
+	set obs 4
+	forvalues j=1/4 {
+		generate double v`j' = 100*`u'
+	}
+	matrix c_brow = J(4,1,400*`u')
+	matrix c_h1 = J(4,4,100)
+	matrix c_h1[1,1] = (108,92\92,108)
+	matrix c_h1 = `u'*c_h1
+	matrix c_sub = (1,1,0,0,1,1,0,J(1,9,0)\0,1,1,0,0,1,1,J(1,9,0))
+	matrix c_bsub = `u'*(`b'\403)
+	matrix c_sesub = `u'*(`se'\4)
+	if "`only'"=="alone" {
+		matrix c_sub = c_sub[2,1...]
+		matrix c_bsub = c_bsub[2,1]
+		matrix c_sesub = c_sesub[2,1]
+	}
+	local opts ival(v1-v4) brow(c_brow) bcol(c_brow) history(c_h1) ///
+		sub(c_sub) bsub(c_bsub) sesub(c_sesub) doubt
+	if "`only'"=="far" {
+		igras_cert_says 459 "doubt: subtotal 1 is too far from the table," ///
+			`opts'
+	}
+	else if "`only'"=="large" {
+		igras_cert_says 459 "doubt: the standard error of subtotal 1 is too large for the table," ///
+			`opts'
+	}
+	else igras full, `opts'
+end
+quietly igras_cert_two 0 1 4 alone
+mata: T = st_matrix("e(rec_subtotals)")
+mata: right = (401.5,sqrt(T[1,5]^2+1.5^2),T[1,(9,10)])
+foreach u in 1 1e-6 {
+	foreach p of numlist 4 6 9 12/24 40 60 {
+		quietly igras_cert_two 1e`p' `u' 4
+		mata: T = st_matrix("e(rec_subtotals)")
+		mata: igras_cert_near((T[2,(3,5)]/`u',T[2,(9,10)]):/right, ///
+			J(1,4,1),1e-6,"another sum")
+	}
+}
+quietly igras_cert_two 1e115 1e-20 4 far
+quietly igras_cert_two 440 1e-20 1e115 large
+quietly igras_cert_two 440 1 4
+mata: right = st_matrix("e(rec_subtotals)")
+foreach u in 1e-90 1e-80 1e77 1e90 {
+	quietly igras_cert_two 440 `u' 4
+	mata: T = st_matrix("e(rec_subtotals)")
+	foreach i in 3 5 9 10 {
+		mata: igras_cert_near(T[.,`i']/(`i'<9 ? `u' : 1),right[.,`i'], ///
+			1e-9,"unit `u', column `i'")
+	}
+}
+program drop igras_cert_two
+
+* A report of a sum that an exact subtotal determines.
+drop _all
+set obs 3
+mata:
+A = (10,41,17\23,12,31\37,29,13)
+st_matrix("c_brow",rowsum(A))
+st_matrix("c_bcol",colsum(A))
+A = A:*(1.1,.95,1\.9,1.05,.9\1,1.1,1.05)
+st_matrix("c_h1",A)
+st_store(.,st_addvar("double",("v1","v2","v3")),A)
+end
+local opts ival(v1-v3) brow(c_brow) bcol(c_bcol) history(c_h1) ///
+	sub(c_sub) bsub(c_bsub) sesub(c_sesub) doubt
+matrix c_sub = (1,1,0,1,1,0,0,0,0\0,1,1,0,1,1,0,0,0)
+matrix c_bsub = (86\104)
+matrix c_sesub = (0\3)
+quietly igras full, `opts'
+mata: right = st_matrix("e(rec_subtotals)")[2,(5,9,10)]
+matrix c_sub = (c_sub[1,1...]\c_sub)
+matrix c_sesub = (0\2\3)
+foreach p of numlist 4 6 9 12/20 40 60 {
+	matrix c_bsub = (86\1e`p'\104)
+	quietly igras full, `opts'
+	mata: T = st_matrix("e(rec_subtotals)")
+	mata: igras_cert_near(T[3,(5,9,10)]:/right,J(1,3,1),1e-6,"known sum")
+}
+
+* An exact subtotal has zero standard error even beside a gross error.
+forvalues j=1/3 {
+	quietly replace v`j' = 100
+}
+matrix c_brow = J(3,1,300)
+matrix turn = 12*(0,-1,1\0,1,-1\0,-1,1)
+matrix c_h1 = J(3,3,100)+turn
+matrix c_h2 = J(3,3,100)-turn
+matrix c_sub = (1,1,1,J(1,6,0)\J(1,7,0),1,0)
+matrix c_sesub = (10\0)
+foreach p in 0 6 14 20 {
+	matrix c_bsub = (300*1e`p'\100)
+	quietly igras full, ival(v1-v3) brow(c_brow) bcol(c_brow) serow(20) ///
+		secol(20) history(c_h1 c_h2 c_h1 c_h2) sub(c_sub) bsub(c_bsub) ///
+		sesub(c_sesub) doubt
+	matrix T = e(rec_subtotals)
+	assert T[2,5]==0 & abs(T[2,3]-100)<1e-7
+}
+
+* Exact subtotals of very different sizes, including repeated sums.
+drop _all
+set obs 4
+mata:
+A = J(4,4,0)
+A[1..2,1..2] = J(2,2,100)
+A[3..4,3..4] = J(2,2,1e-13)
+st_store(.,st_addvar("double",("v1","v2","v3","v4")),A)
+st_matrix("c_brow",rowsum(A))
+st_matrix("c_h1",A:*(J(2,2,1)#(1.05,.95\.95,1.05)))
+L = J(4,16,0)
+L[1,(1,11)] = (1,1)
+L[2,1] = 1
+L[3..4,11] = (1\1)
+st_matrix("c_sub",L)
+end
+matrix c_bsub = (103+1.02e-13\103\1.02e-13\1.02e-13)
+quietly igras full, ival(v1-v4) brow(c_brow) bcol(c_brow) history(c_h1) ///
+	sub(c_sub) bsub(c_bsub) sesub(0)
+mata: X = st_matrix("e(X)")
+mata: igras_cert_near(X[1..2,1..2],(103,97\97,103),1e-9,"large cells")
+mata: igras_cert_near(X[3..4,3..4]/1e-13,(1.02,.98\.98,1.02),1e-9,"small cells")
+
+* A report that says little changes little.
+quietly igras_cert_hand 410 1e7
+mata: alone = st_matrix("e(rec_subtotals)")[.,5]
+foreach se in 1e3 1e5 1e9 {
+	foreach value in 300 410 1000 {
+		quietly igras_cert_hand `value' `se' doubt
+		mata: T = st_matrix("e(rec_subtotals)")
+		mata: assert(T[1,10]<1e-6)
+		mata: igras_cert_near(T[.,5],alone,1e-3,"a report that says little")
+	}
 }
 
 * bounded: the force of a subtotal is at most limit/s with limit = min(1.345,
