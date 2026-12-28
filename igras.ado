@@ -1846,6 +1846,7 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 	real colvector pulls, f, held, side, nu, x, force, tol, over, way, loss
 	real colvector keep
 	real scalar n, judge, sure, stuck, wide, steps, p, up, own, full, step, i, j
+	real scalar at
 	none = "no table meets the exact totals, exact subtotals and bounds"
 	near = _igras_which(q.use :& (far:==0))
 	pulls = _igras_which(q.use :& (far:!=0))
@@ -1883,8 +1884,17 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 			up = q.lo[p]>x[p] ? 1 : -1
 			own = 0
 			cell = _igras_into(q.noise,(1::rows(x)):==p)
+			z = _igras_pulled(q.noise,W,cell)
+			// Use the limits directly when the held cells determine this one.
+			// Two large pulls can otherwise exchange the same limits.
+			if (sure & wide & !n & rows(held) & all(z.e:==0)) {
+				at = q.y[p] + z.share'*(_igras_limits(q,held,side)-q.y[held,1])
+				if (at<. & max((q.lo[p]-at,at-q.hi[p]))<=tol[p]) {
+					x[p] = at
+					continue
+				}
+			}
 			while (1) {
-				z = _igras_pulled(q.noise,W,cell)
 				way = up*_igras_out(q.noise,z.e)
 				full = up*way[p]>0 ?
 					max((q.lo[p]-x[p],x[p]-q.hi[p]))/(up*way[p]) : .
@@ -1910,6 +1920,7 @@ real colvector _igras_solution(struct _igras_problem scalar q,
 				_igras_leave(j,held,side,nu,cells)
 				W = _igras_settle(q.noise,(q.A[.,near],cells),v[near,1])
 				sure = 0
+				z = _igras_pulled(q.noise,W,cell)
 			}
 			if (!stuck) {
 				_igras_add(W,z)

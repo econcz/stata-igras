@@ -1827,6 +1827,23 @@ quietly igras full, `known' bsub(39.8)
 matrix P = e(rec_subtotals)
 assert abs(P[1,9]-.298027213705797)<1e-8
 
+* A zero row total fixes the other cell when one cell is at its bound.
+drop _all
+set obs 5
+generate double v1 = 100
+generate double v2 = cond(inlist(_n,2,3),100,-100)
+matrix c_brow = (0\200\200\0\0)
+matrix c_bcol = (500,-100)
+matrix c_serow = (4\0\4\0\0)
+matrix c_h1 = (105,-95\95,105\105,95\105,-95\95,-105)
+matrix c_mask = (1,0,1,1,0,1,0,0,0,0)
+matrix c_sub = (c_mask\c_mask\J(1,10,1)-c_mask)
+matrix c_bsub = (412\367\65)
+quietly igras full, ival(v1-v2) brow(c_brow) bcol(c_bcol) history(c_h1) ///
+	serow(c_serow) sub(c_sub) bsub(c_bsub) sesub(1e-12) reports(bounded)
+matrix X = (83.5,-83.5\100,100\116.5,83.5\100,-100\100,-100)
+assert mreldif(X,e(X))<1e-10
+
 * A redundant exact subtotal must not cost the small block its digits.
 drop _all
 set obs 4
