@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.1.0  28dec2026}{...}
+{* *! version 2.2.0  29dec2026}{...}
 {viewerjumpto "Syntax" "igras_balance##syntax"}{...}
 {viewerjumpto "Description" "igras_balance##description"}{...}
 {viewerjumpto "Methods" "igras_balance##methods"}{...}

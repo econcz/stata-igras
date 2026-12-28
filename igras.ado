@@ -1,4 +1,4 @@
-*! version 2.1.0  28dec2026  I I Bolotov
+*! version 2.2.0  29dec2026  I I Bolotov
 program define igras, eclass byable(recall)
 	version 16.0
 	/*

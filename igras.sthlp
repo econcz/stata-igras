@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.1.0  28dec2026}{...}
+{* *! version 2.2.0  29dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
@@ -177,7 +177,7 @@ accounting matrices and transaction matrices. It works in two stages:
 {it:seed}), and the generalized RAS method (GRAS) of Temurshoev, Miller and
 Bouwmeester (2013) then rescales the whole seed so that it meets the totals
 exactly within a tolerance, keeping its zeros and the signs of its cells.
-Version 2.1.0 implements the methodology of version 2.1.0 of the Python
+Version 2.2.0 implements the methodology of version 2.2.0 of the Python
 package {bf:pyigras}.
 
 {pstd}

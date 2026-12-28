@@ -1,4 +1,4 @@
-* CERTIFICATION FILE for igras 2.1.0
+* CERTIFICATION FILE for igras 2.2.0
 * (run in an empty session and a scratch directory with igras, its files
 * igras_cases.csv, igras_cases2.csv and igras_cases3.csv, and stock tmpinvi on
 * the adopath)
