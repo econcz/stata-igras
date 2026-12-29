@@ -1,4 +1,4 @@
-*! version 2.2.0  29dec2026  I I Bolotov
+*! version 2.3.0  29dec2026  I I Bolotov
 program define igras, eclass byable(recall)
 	version 16.0
 	/*
@@ -3685,7 +3685,8 @@ struct _igras_doubts scalar _igras_doubtful(
 					"from the table, check its value and its unit",i))
 			}
 			_igras_stop(459,sprintf("doubt: the standard error of subtotal " +
-				"%g is too large for the table, check its value and its unit",i))
+				"%g is too large for the table, check its value and its unit",
+				i))
 		}
 	}
 	// A sum that exact information determines says nothing about the others.

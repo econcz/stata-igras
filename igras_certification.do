@@ -1,7 +1,6 @@
-* CERTIFICATION FILE for igras 2.2.0
-* (run in an empty session and a scratch directory with igras, its files
-* igras_cases.csv, igras_cases2.csv and igras_cases3.csv, and stock tmpinvi on
-* the adopath)
+* CERTIFICATION FILE for igras 2.3.0
+* Run in an empty session and a scratch directory with igras,
+* igras_checks.dta and stock tmpinvi on the adopath.
 version 16.0
 clear
 set more off
@@ -523,19 +522,19 @@ capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)
 assert _rc==416
 
 * Version 2.0: older totals, uncertain totals, subtotals and standard errors.
-* igras_cases.csv is shared by all ports: inputs and results of 28 calls, one
-* value per line (k: earlier table, i: row, j: column).
-findfile igras_cases.csv
-local cases `"`r(fn)'"'
+* The three sets of checks in igras_checks.dta contain 233 calls.
+findfile igras_checks.dta
+local checks `"`r(fn)'"'
 mata:
-string matrix igras_cert_read(string scalar file)
+string matrix igras_cert_read(real scalar n)
 {
 	string matrix D
-	string colvector x
-	real scalar i
-	x = cat(file)
-	D = J(rows(x)-1,6,"")
-	for (i=2; i<=rows(x); i++) D[i-1,.] = tokens(subinstr(x[i],","," "))
+	// Hexadecimal notation preserves every bit of a double, including
+	// very small standard errors, when constructing the saved cases.
+	D = st_sdata(.,("test_id","name")), strofreal(st_data(.,("k","i","j")))
+	D = D, strofreal(st_data(.,"value"),"%21x")
+	assert(all(strtoreal(D[.,6]):==st_data(.,"value")))
+	assert(rows(uniqrows(D[.,1]))==n)
 	return(D)
 }
 real matrix igras_cert_table(string matrix z)
@@ -684,7 +683,8 @@ void igras_cert_compare(string matrix saved, string scalar name)
 	}
 }
 end
-mata: saved = igras_cert_read(st_local("cases"))
+quietly use if suite=="reconcile" using `"`checks'"', clear
+mata: saved = igras_cert_read(28)
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
 assert `: word count `names''==28
 foreach name of local names {
@@ -1028,10 +1028,7 @@ generate byte pr = 1
 igras full if total<., noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)
 assert mreldif(e(X),W)<1e-10
 
-* Version 2.0.2: corrections, and rules that igras_cases.csv does not reach.
-* igras_cases2.csv is shared by all ports, too: 97 calls in the same form.
-findfile igras_cases2.csv
-local cases `"`r(fn)'"'
+* Version 2.0.2: corrections and additional checks.
 mata:
 // Lines of a saved case. Without ival() all cells are unknown; a single
 // standard error holds for all rows or columns.
@@ -1105,7 +1102,8 @@ void igras_cert_second(string matrix saved, string scalar name)
 	}
 }
 end
-mata: saved = igras_cert_read(st_local("cases"))
+quietly use if suite=="corrections" using `"`checks'"', clear
+mata: saved = igras_cert_read(97)
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
 assert `: word count `names''==97
 foreach name of local names {
@@ -1253,7 +1251,8 @@ local high . . . . . . . -1 . . . . . . . .
 igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C) ///
 	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`low') upperbound(`open')
 igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C) ///
-	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`open') upperbound(`high')
+	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`open') ///
+	upperbound(`high')
 matrix V = (30)
 matrix W = (1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
 igras_cert_says 198 "need at least one earlier table" brow(R) bcol(C) ///
@@ -1475,9 +1474,7 @@ capture igras full, brow(R) bcol(C) ival(v1-v3) serow(.0001) secol(.0001)
 assert _rc==459
 
 * Version 2.1: doubt, bounded weights, the note on subtotals that do not fit,
-* intervals that end at a known sign. igras_cases3.csv holds 108 calls.
-findfile igras_cases3.csv
-local cases `"`r(fn)'"'
+* intervals that end at a known sign.
 mata:
 // The numbers of the subtotals in the note with this text, 0 without it. A note
 // has to name a subtotal: there is no subtotal 0.
@@ -1515,7 +1512,8 @@ void igras_cert_third(string matrix saved, string scalar name)
 		name+", approximate probabilities")
 }
 end
-mata: saved = igras_cert_read(st_local("cases"))
+quietly use if suite=="doubt" using `"`checks'"', clear
+mata: saved = igras_cert_read(108)
 mata: st_local("names",invtokens(uniqrows(saved[.,1])'))
 assert `: word count `names''==108
 foreach name of local names {
@@ -1903,7 +1901,8 @@ program igras_cert_two
 			`opts'
 	}
 	else if "`only'"=="large" {
-		igras_cert_says 459 "doubt: the standard error of subtotal 1 is too large for the table," ///
+		igras_cert_says 459 ///
+	"doubt: the standard error of subtotal 1 is too large for the table," ///
 			`opts'
 	}
 	else igras full, `opts'

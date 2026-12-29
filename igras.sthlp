@@ -1,15 +1,17 @@
 {smcl}
-{* *! version 2.2.0  29dec2026}{...}
+{* *! version 2.3.0  29dec2026}{...}
 {viewerjumpto "Syntax" "igras##syntax"}{...}
 {viewerjumpto "Description" "igras##description"}{...}
 {viewerjumpto "Methods" "igras##methods"}{...}
 {viewerjumpto "Uncertain totals and standard errors" "igras##uncertain"}{...}
+{viewerjumpto "Monte Carlo comparison" "igras##montecarlo"}{...}
 {viewerjumpto "Postestimation" "igras##postestimation"}{...}
 {viewerjumpto "Remarks" "igras##remarks"}{...}
 {viewerjumpto "Examples" "igras##examples"}{...}
 {viewerjumpto "Stored results" "igras##results"}{...}
 {viewerjumpto "Warnings and troubleshooting" "igras##warnings"}{...}
 {viewerjumpto "Limitations" "igras##limitations"}{...}
+{viewerjumpto "Certification" "igras##certification"}{...}
 {viewerjumpto "What's new" "igras##whatsnew"}{...}
 {viewerjumpto "References" "igras##references"}{...}
 
@@ -177,7 +179,7 @@ accounting matrices and transaction matrices. It works in two stages:
 {it:seed}), and the generalized RAS method (GRAS) of Temurshoev, Miller and
 Bouwmeester (2013) then rescales the whole seed so that it meets the totals
 exactly within a tolerance, keeping its zeros and the signs of its cells.
-Version 2.2.0 implements the methodology of version 2.2.0 of the Python
+Version 2.3.0 implements the methodology of version 2.3.0 of the Python
 package {bf:pyigras}.
 
 {pstd}
@@ -791,6 +793,54 @@ below about one millionth of its cell or total can be reported as 0.{p_end}
 
 {marker montecarlo}{...}
 {pstd}
+{ul:{bf:Monte Carlo comparison of iGRAS 1.0 to 2.3}}
+
+{pstd}
+{bf:Which method to use.} Use Huber (the default) if the accuracy of the
+subtotals is uncertain. Use GLS if their stated standard errors are reliable,
+and bounded weights if large reporting errors are likely. Use the Bayesian
+method for prior information or dependent reports. Use the dynamic method to
+compare plausible changes over time or to select a further measurement, given
+complete past tables and exact current totals.{p_end}
+
+{pstd}
+Mean weighted absolute percentage error (WAPE). On each draw, divide the sum of
+the absolute cell errors by the sum of the absolute true cell values and
+multiply by 100. Cases: (1) small errors as stated; (2) large errors as stated;
+(3) threefold error scale for totals; (4) one total raised by 50%; (5)
+threefold error scale for subtotals; (6) 30% of subtotals shifted by 50%; (7)
+exact totals.{p_end}
+
+    iGRAS             (1)   (2)   (3)   (4)   (5)   (6)   (7)
+    {hline 57}
+    1.0             32.59 34.80 39.99 36.59 33.70 33.69 32.48
+    2.0 Huber        8.63  9.96 11.18 10.96 10.00 10.50  8.45
+    2.0 GLS          8.60  9.95 11.10 10.94 10.28 12.86  8.41
+    2.1 Huber        8.63  9.96 11.18 10.96 10.00 10.50  8.45
+    2.1 bounded      8.64  9.97 11.20 10.97  9.93  9.93  8.46
+    2.2 Bayes        9.75 12.51 11.97 12.72 11.73 13.53  8.54
+    2.3 dynamic      9.41 11.06 12.62 12.10 10.55 10.30  9.24
+
+{pstd}
+The same 10,240 simulated tables were used for all versions. The table for 1.0
+is obtained in one call (CLSP-PI + pure GRAS). Version 2.3 retains the Huber
+(default), GLS and bounded options of igras. They differ in the treatment of
+outlying subtotals. Bayes uses the stated standard errors and one historical
+regime. The dynamic method takes the completed older table and the working
+totals from steps 1 to 3 of iGRAS, then uses the reported subtotals once. Mean
+WAPE is calculated on the draws solved by all the methods in each case. The
+numbers of common draws in cases 1 to 7 are 10,239, 10,239, 10,239, 10,230,
+10,239, 10,234, 10,239. GLS gave the lowest mean WAPE in cases 1 to 4 and 7.
+The bounded method gave the lowest mean in cases 5 and 6, where the errors in
+the subtotals were larger than stated. The nominal 95% intervals of the dynamic
+method covered 11.4% to 13.7% of the nonzero true values. They describe
+uncertainty among the candidate tables with the working totals held fixed. Of
+112,640 Bayesian fits in version 2.2, 26 stopped. A separate check of these 26
+inputs in version 2.3 gave 20 estimates. In six cases the bounds left too
+little probability for the approximation. The figures retain the original
+results.{p_end}
+
+{pstd}
 {ul:{bf:Monte Carlo comparison}}
 
 {pstd}
@@ -1078,7 +1128,8 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:  end}
         {cmd:. matrix br = (8.9 \ -6.2)}
         {cmd:. matrix bc = (5.4, -6, 3.3)}
-        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) grastol(1e-12)}
+{p 8 12 2}{cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1)
+grastol(1e-12)}{p_end}
         {cmd:. matrix list e(X_seed)}
         {cmd:. matrix list e(X)}
 
@@ -1116,7 +1167,8 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:. matrix A  = (4, -1, 3 \ 1, -5, -2)}
         {cmd:. matrix br = (13.75 \ -8.5)}
         {cmd:. matrix bc = (8.5, -5.25, 2)}
-        {cmd:. capture noisily igras_balance A, brow(br) bcol(bc) tolerance(1e-12) iterations(5)}
+{p 8 12 2}{cmd:. capture noisily igras_balance A, brow(br) bcol(bc)
+tolerance(1e-12) iterations(5)}{p_end}
         {cmd:. igras_balance A, brow(br) bcol(bc) tolerance(1e-4)}
         {cmd:. display r(iterations), r(error)}
         {cmd:. igras_balance A, brow(br) bcol(bc) tolerance(1e-12)}
@@ -1130,7 +1182,8 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:  end}
         {cmd:. matrix br = (8.9 \ -6.2)}
         {cmd:. matrix bc = (5.4, -6, 3.3)}
-        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) get(p) update}
+{p 8 12 2}{cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) get(p)
+update}{p_end}
         {cmd:. list}
 
         * 6. Hooks and dynamic bounds
@@ -1419,7 +1472,8 @@ balanced by GRAS.{p_end}
 Options that require the first stage, used without it.{p_end}
 
 {phang}
-{bf:noimpute requires a complete table; {it:var} has missing values} (416){p_end}
+{bf:noimpute requires a complete table; {it:var} has missing values} (416)
+{p_end}
 {pmore}
 Pure GRAS needs every cell; a missing cell is not a zero.{p_end}
 
@@ -1716,7 +1770,34 @@ change.{p_end}
 1. Tables whose cells are far below 1 need larger units or a smaller
 {cmd:grastolerance()}.{p_end}
 
+{marker certification}{...}
+{title:Certification}
+
+{pstd}
+The dataset {cmd:igras_checks.dta} contains the inputs and expected
+results of 233 calls. The variable {cmd:suite} identifies the set of
+checks and {cmd:test_id} the call. Run {cmd:igras_certification.do}
+in an empty session with the package directory on the ado path.
+{p_end}
+
 {marker whatsnew}{...}
+{title:What's new in version 2.3.0}
+
+{pstd}
+{helpb igras_dynamic} estimates the changes in related cells from earlier
+tables. It allows a cell to become zero, take a nonzero value or change
+sign. The current row and column totals must be exact. For each proposed
+measurement, the command also gives the expected reduction in WAPE
+per unit of cost.{p_end}
+
+{title:What's new in version 2.2.0}
+
+{pstd}
+{helpb igras_bayes} combines prior information with reports on totals and
+subtotals. The estimate minimizes posterior expected WAPE subject to the
+exact reports, signs and bounds. For completion and GRAS in blocks without
+a posterior calculation, use {helpb igras_reduced}.{p_end}
+
 {title:What's new in version 2.1.0}
 
 {pstd}

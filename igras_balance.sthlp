@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.2.0  29dec2026}{...}
+{* *! version 2.3.0  29dec2026}{...}
 {viewerjumpto "Syntax" "igras_balance##syntax"}{...}
 {viewerjumpto "Description" "igras_balance##description"}{...}
 {viewerjumpto "Methods" "igras_balance##methods"}{...}
@@ -200,6 +200,13 @@ subnormal cells or a stalled table, successive single-cell lines may be
 resolved directly; this is accepted only if every sign and both sets of
 totals match exactly.
 
+{pstd}
+In the Monte Carlo study of 10,240 tables, iGRAS 1.0 (CLSP-PI + pure GRAS) had
+a mean weighted absolute percentage error (WAPE) of 32.59% with small reporting
+errors and 34.80% with large ones, when the stated standard errors were
+correct. These figures include imputation. The study did not test GRAS alone.
+See the comparison of iGRAS 1.0 to 2.3 in the main iGRAS help.{p_end}
+
 {marker examples}{...}
 {title:Examples}
 
@@ -303,7 +310,8 @@ they are uncertain, {helpb igras} can reconcile them ({cmd:serow()} and
 {cmd:secol()}, or {cmd:conflict(rescale)}).{p_end}
 
 {phang}
-{bf:GRAS: residual target incompatible with free-cell signs or zeros} (459){p_end}
+{bf:GRAS: residual target incompatible with free-cell signs or zeros} (459)
+{p_end}
 {pmore}
 A row or column cannot reach its target with the signs and zeros of the
 matrix, e.g. a positive target with only negative or zero cells.{p_end}
@@ -323,7 +331,8 @@ cells concerned. Diagonal bounds that exclude zero with
 
 {phang}
 {bf:GRAS: no convergence in {it:N} sweeps at tolerance {it:T} (error {it:E})}
-{bf:/ max row/column gaps ...; allow more sweeps or a looser tolerance} (430){p_end}
+{bf:/ max row/column gaps ...; allow more sweeps or a looser tolerance} (430)
+{p_end}
 {pmore}
 Increase {cmd:iterations()} or loosen {cmd:tolerance()}; very small
 tolerances may be unattainable.{p_end}
