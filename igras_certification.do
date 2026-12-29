@@ -432,6 +432,7 @@ quietly igras full, l2 brow(t) bcol(changed)                                 ///
 	postestimation(igras_cert_targets) get(snap) double
 assert el(changed,1,1)==2 & t==1
 assert e(gras_iterations)==0 & abs(snap1-.25)<1e-12
+assert el(e(gras_brow),1,1)==1 & el(e(gras_bcol),1,1)==1
 program drop igras_cert_targets
 
 * Multiple blocks: postestimation sees each seed model, GRAS only the last
@@ -470,7 +471,79 @@ foreach engine in l2 python {
 	confirm matrix e(rmsa_i)
 	quietly estimates restore balanced
 	assert "`e(cmd)'"=="igras" & mreldif(H,e(X))<1e-12
-	estimates drop older balanced
+	* Stage 2 is the main result: replay, estat balance and estat change
+	* leave e() alone.
+	foreach kind in scalars macros matrices {
+		local `kind' : e(`kind')
+	}
+	quietly igras
+	quietly estat balance
+	assert abs(r(row_error)-e(gras_row_error))<1e-12
+	assert abs(r(col_error)-e(gras_col_error))<1e-12
+	assert rowsof(r(rows))==4 & colsof(r(rows))==4
+	matrix T = r(rows)
+	matrix T = T[1...,1]
+	assert mreldif(T,d)==0 & mreldif(e(gras_brow),d)==0
+	matrix T = d'
+	assert mreldif(e(gras_bcol),T)==0
+	quietly estat change
+	matrix T = r(change)+e(X_seed)
+	assert mreldif(T,e(X))<1e-14 & r(cells)==16 & r(signs)==0
+	foreach kind in scalars macros matrices {
+		local now : e(`kind')
+		assert `: list `kind' === now'
+	}
+	assert mreldif(S,e(X_first))<1e-12 & mreldif(H,e(X))<1e-12
+	* The first stage can be stored after the fit, too.
+	quietly igras, firststage(later)
+	assert "`e(cmd)'"=="igras" & "`e(firststage)'"=="later"
+	assert mreldif(H,e(X))<1e-12 & e(sample)==1
+	capture igras, firststage(later)
+	assert _rc==110
+	quietly estimates restore later
+	assert "`e(cmd)'"==cond("`engine'"=="l2","tmpinvl2","tmpinv")
+	assert mreldif(S,e(X))<1e-12 & e(sample)==1 & e(gras_error)==.
+	assert "`e(seed_cmd)'`e(firststage)'"==""
+	quietly estat corr
+	quietly tmpinvi, `engine'
+	quietly estimates restore balanced
+	quietly igras, firststage
+	assert "`e(cmd)'"=="igras" & mreldif(H,e(X))<1e-12
+	assert mreldif(S,e(X_first))<1e-12
+	estimates drop older later balanced
+	* Stored with the fit or after it, the first stage is the same.
+	quietly igras 3 3, `opts' firststage(first)
+	quietly igras, firststage(second)
+	quietly estimates restore first
+	foreach kind in scalars macros matrices {
+		local `kind' : e(`kind')
+	}
+	foreach s of local scalars {
+		scalar k_`s' = e(`s')
+	}
+	foreach m of local matrices {
+		matrix k_`m' = e(`m')
+	}
+	foreach c of local macros {
+		local k_`c' `"`e(`c')'"'
+	}
+	quietly estimates restore second
+	foreach kind in scalars macros matrices {
+		local now : e(`kind')
+		assert "`: list `kind' - now'`: list now - `kind''"==""
+	}
+	foreach s of local scalars {
+		assert e(`s')==k_`s'
+	}
+	foreach m of local matrices {
+		mata: assert(st_matrix("e(`m')")==st_matrix("k_`m'"))
+	}
+	local macros : subinstr local macros "_estimates_name" ""
+	foreach c of local macros {
+		assert `"`e(`c')'"'==`"`k_`c''"'
+	}
+	assert e(sample)==1 & "`e(cmd)'"!="igras"
+	estimates drop first second
 	display "MULTIBLOCK `engine' passed"
 }
 * Pure GRAS: noimpute balances the complete table in ival() without tmpinvi.
@@ -494,6 +567,27 @@ assert b1==el(H,_n,1) if w
 assert b1==. if !w
 igras
 assert mreldif(e(X),H)==0 & mreldif(e(X_seed),A)==0
+* Stage 2 has its own postestimation; without a first stage nothing else.
+quietly estat balance
+assert abs(r(row_error)-e(gras_row_error))<1e-12
+assert abs(r(col_error)-e(gras_col_error))<1e-12
+matrix T = r(rows)
+matrix T = T[1...,1], T[1...,3]-T[1...,1]-T[1...,4]
+matrix K = pr, J(2,1,0)
+assert mreldif(T,K)<1e-12
+assert mreldif(e(gras_brow),pr)==0 & mreldif(e(gras_bcol),pc)==0
+quietly estat change
+assert r(cells)==6 & r(signs)==0 & r(zeros)==0 & r(negative)==3
+matrix T = H-A
+assert mreldif(r(change),T)==0 & "`e(estat_cmd)'"=="igras estat"
+capture estat corr
+assert _rc==321
+foreach opt in firststage firststage(none) {
+	capture igras, `opt'
+	assert _rc==198
+}
+capture confirm matrix e(X_first)
+assert _rc & mreldif(e(X),H)==0 & mreldif(e(X_seed),A)==0
 foreach opt in reduced(1) l2 python {
 	capture igras, `opt'
 	assert _rc==198
@@ -868,6 +962,18 @@ local before `"`e(rec_notes)'"'
 igras, l2
 assert mreldif(e(X),K)==0 & "`e(seed_cmd)'"=="tmpinvl2"
 assert `"`e(rec_notes)'"'==`"`before'"' & "`e(rec_route)'"=="tmpinvi"
+* The targets are those given to GRAS; the first stage can be recalled.
+quietly estat balance
+assert r(row_error)<1e-8 & r(col_error)<1e-8
+quietly estat change
+assert r(cells)==rowsof(K)*colsof(K)
+quietly igras, firststage(older)
+assert mreldif(e(X),K)==0 & "`e(rec_route)'"=="tmpinvi"
+quietly estimates restore older
+assert "`e(cmd)'"=="tmpinvl2" & "`e(rec_route)'"=="" & e(rec_g)==.
+capture confirm matrix e(se)
+assert _rc
+estimates drop older
 
 * Totals and standard errors as variables or as one number; if and by.
 mata: igras_cert_case(saved,"missing_cells")

@@ -50,8 +50,30 @@ also be used on its own for a matrix.
 
 {p 8 17 2}
 {cmdab:igras}
-[{cmd:,} {opth red:uced(#)} {opt l2} | {opt py:thon}]
-{space 4}(replay)
+{space 4}(replay of the balanced table)
+
+{p 8 17 2}
+{cmdab:igras}{cmd:,}
+{opt first:stage} [{opth red:uced(#)} {opt l2} | {opt py:thon}]
+{space 4}(replay of the first stage)
+
+{p 8 17 2}
+{cmdab:igras}{cmd:,}
+{opt first:stage(name)}
+{space 4}(store the first stage)
+
+{p 8 17 2}
+{cmd:estat} {cmdab:bal:ance}
+[{cmd:,} {opt noli:st} {opth for:mat(%fmt)}]
+
+{p 8 17 2}
+{cmd:estat} {cmdab:ch:ange}
+[{cmd:,} {opt li:st} {opth for:mat(%fmt)}]
+
+{p 8 17 2}
+{cmd:estat} {it:subcommand}
+[{cmd:,} {it:options}]
+{space 4}(postestimation of {helpb tmpinvi})
 
 {synoptset 35 tabbed}{...}
 {synopthdr}
@@ -81,7 +103,8 @@ also be used on its own for a matrix.
 {synopt :{opt first:stage(name)}}Store the estimates of {helpb tmpinvi}
         under a new name of at most 27 characters before posting the
         balanced table. Leave {cmd:_est_}{it:name} free. Requires an
-        imputation. May not be combined with {cmd:by:}.{p_end}
+        imputation. May not be combined with {cmd:by:}. The same can be
+        done after the fit; see {ul:{bf:Postestimation}}.{p_end}
 {synopt :{it:tmpinvi_options}}Other options of {helpb tmpinvi} (e.g.
         {cmd:r()}, {cmd:alpha()}, {cmd:preestimation()},
         {cmd:postestimation()}, {cmd:ilowerbound()}, {cmd:iupperbound()},
@@ -1102,36 +1125,112 @@ The name was used earlier: IGRAS of Huang, Kobayashi and Tanji (2008) means
 {title:Postestimation}
 
 {pstd}
-Typed without arguments, {cmd:igras} replays the last result. For a
+{cmd:igras} keeps the results of both stages. The balanced table of
+stage 2 is the main result. The estimates of {helpb tmpinvi} (stage 1) and
+its postestimation features remain available.
+
+{pstd}
+{ul:Stage 2 (GRAS).} Typed without arguments, {cmd:igras} replays the
+result of the balancing and, with the options of version 2.0, the
+reconciliation. Two {cmd:estat} subcommands describe the balancing. Neither
+of them changes {cmd:e()}.
+
+{pstd}
+Totals of the seed and of the balanced table against their targets:
+{break}
+{cmdab:. estat balance}
+[{cmd:,} {it:options}]
+
+{synoptset 35 tabbed}{...}
+{synopthdr}
+{synoptline}
+
+{synopt :{opt noli:st}}Display the largest gaps only, without the totals
+        of each row and column.{p_end}
+{synopt :{opth for:mat(%fmt)}}Display format of the totals (default
+        {bf:%12.0g}).{p_end}
+
+{synoptline}
+{p2colreset}{...}
+
+{pstd}
+{cmd:r(rows)} and {cmd:r(cols)} have one line per row or column with the
+target, the total of the seed, the total of the balanced table and the gap
+(balanced minus target). {cmd:r(row_seed_error)}, {cmd:r(row_error)},
+{cmd:r(col_seed_error)} and {cmd:r(col_error)} are the largest absolute
+gaps before and after the balancing. With the options of version 2.0, the
+targets are the reconciled totals that GRAS was given. Bounds and subtotals
+applied after GRAS can move the totals of the final table, which are in the
+column {bf:estimate} of {cmd:e(rec_rows)} and {cmd:e(rec_cols)}; the gaps
+then differ from {cmd:e(gras_row_error)} and {cmd:e(gras_col_error)}.
+
+{pstd}
+Change of the seed by the balancing:
+{break}
+{cmdab:. estat change}
+[{cmd:,} {it:options}]
+
+{synoptset 35 tabbed}{...}
+{synopthdr}
+{synoptline}
+
+{synopt :{opt li:st}}Display the table of changes (balanced minus
+        seed).{p_end}
+{synopt :{opth for:mat(%fmt)}}Display format of the table (default
+        {bf:%12.0g}).{p_end}
+
+{synoptline}
+{p2colreset}{...}
+
+{pstd}
+{cmd:r(change)} is the balanced table minus the seed and {cmd:r(ratio)}
+the balanced table divided by the seed (missing where the seed is zero).
+The scalars are {cmd:r(cells)}, {cmd:r(zeros)} and {cmd:r(negative)} (zero
+and negative cells of the seed), {cmd:r(changed)} (changed cells),
+{cmd:r(signs)} (cells with a changed sign), {cmd:r(mean)} and {cmd:r(max)}
+(mean and largest absolute change), {cmd:r(max_relative)} (largest change
+relative to a nonzero cell of the seed) and {cmd:r(wape)} (sum of the
+absolute changes in percent of the sum of the absolute cells of the seed).
+
+{pstd}
+{ul:Stage 1 (TMPinvi).} {cmd:igras, firststage} replays the estimation
+results of {helpb tmpinvi}, followed by the result of the balancing. For a
 reduced model, {cmd:reduced(}{it:#}{cmd:)} loads the results of a fitted
-block of the first stage without rebalancing; the replay uses the original
-backend, and an explicit {cmd:l2} or {cmd:python} must match it.
+block of the first stage into {cmd:e()} without rebalancing; after the
+fit, {cmd:e()} holds the last block. The replay uses the original backend,
+and an explicit {cmd:l2} or {cmd:python} must match it. {cmd:reduced()},
+{cmd:l2} and {cmd:python} imply {cmd:firststage}.
 
 {pstd}
-After an imputation, {cmd:estat corr} and {cmd:estat ttest} apply to the
-first stage. For example, {cmd:estat corr, reduced(1)} selects the first
-block. Without {cmd:reduced()}, the last block is used, even after
-replay of another block. With the Python backend, {cmd:estat cvalpha}
-is also available.
-See {helpb tmpinvi} for the options and stored results. The diagnostics
-refer to the fit of {cmd:tmpinvi}, before GRAS. The two whole tables and
-the results of balancing remain in {cmd:e()}.
+Every {cmd:estat} subcommand other than {cmd:balance} and {cmd:change} is
+passed to {helpb tmpinvi} and applies to the first stage: {cmd:estat corr},
+{cmd:estat ttest} and, with the Python backend, {cmd:estat cvalpha}. For
+example, {cmd:estat corr, reduced(1)} selects the first block. Without
+{cmd:reduced()}, the last block is used, even after replay of another
+block. See {help tmpinvi##postestimation:tmpinvi} for the options and
+stored results. The diagnostics refer to the fit of {cmd:tmpinvi}, before
+GRAS. Their results are added to {cmd:e()}; the whole tables and the
+results of the balancing remain there.
 
 {pstd}
-Use {cmd:firststage(imputed)} to keep a separate copy of the original
-estimates. Store the balanced result before restoring the first stage.
-After {cmd:estimates restore imputed}, {cmd:e(X)} is the original fitted
-table and the postestimation commands of {cmd:tmpinvi} are available.
-The usual requirements of {cmd:tmpinvi} apply. In particular, keep the
-file of the fitted blocks of a reduced L2 model. Storing the estimates
-does not copy this file.
+{cmd:igras, firststage(}{it:name}{cmd:)} stores the estimates of
+{cmd:tmpinvi} under a new name as estimation results of their own; the
+option {cmd:firststage(}{it:name}{cmd:)} of the fit does the same at
+estimation. The results of {cmd:igras} stay active. After
+{cmd:estimates restore} {it:name}, {cmd:e(cmd)} is the backend, {cmd:e(X)}
+is the original fitted table, and the replay and the postestimation
+commands of {cmd:tmpinvi} work as after its direct call. To return, store
+the balanced result before restoring the first stage. The usual
+requirements of {cmd:tmpinvi} apply. In particular, keep the file of the
+fitted blocks of a reduced L2 model. Storing the estimates does not copy
+this file.
 
 {pstd}
 If {cmd:e(seed_cmd)} is {cmd:none}, there was no imputation. This occurs
 with {cmd:noimpute} and, with the options of version 2.0, if the older
 table is complete or if {cmd:history()} together with both {cmd:arow()}
-and {cmd:acol()} supplies the missing cells. Only the balancing results
-can be replayed.
+and {cmd:acol()} supplies the missing cells. Only stage 2 is then
+available: the replay, {cmd:estat balance} and {cmd:estat change}.
 
 {marker remarks}{...}
 {title:Remarks}
@@ -1161,13 +1260,21 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:. matrix list e(X_seed)}
         {cmd:. matrix list e(X)}
 
-        * Keep both estimates and examine the fit of tmpinvi
-        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1-p3) r(1) }{...}
-{cmd:firststage(imputed)}
+        * Both stages after one call: GRAS, then the fit of tmpinvi
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1-p3) r(1)}
+        {cmd:. igras}
+        {cmd:. estat balance}
+        {cmd:. estat change, list}
+        {cmd:. igras, firststage}
+        {cmd:. estat corr}
+
+        * The estimates of tmpinvi as results of their own
+        {cmd:. igras, firststage(imputed)}
         {cmd:. estimates store balanced}
         {cmd:. estimates restore imputed}
         {cmd:. matrix list e(X)}
-        {cmd:. estat corr}
+        {cmd:. tmpinvi}
+        {cmd:. estat ttest}
         {cmd:. estimates restore balanced}
         {cmd:. matrix list e(X)}
 
@@ -1402,10 +1509,12 @@ source.{p_end}
 {pstd}
 After {helpb tmpinvi}, {cmd:igras} keeps the first-stage results in
 {cmd:e()}. The command name, command line, title and {cmd:estat} handler
-refer to {cmd:igras}. The seed in {cmd:e(X_seed)} may differ from the
-original fit by the removal of rounding errors near zero. The balanced
-table is {cmd:e(X)}. With {cmd:firststage()}, the original fit is also
-stored under the specified name.
+refer to {cmd:igras}; the call of the first stage is in
+{cmd:e(seed_cmdline)}. The balanced table is {cmd:e(X)} and the original
+fitted table of {cmd:tmpinvi} is {cmd:e(X_first)}. The seed in
+{cmd:e(X_seed)} may differ from the original fit by the removal of
+rounding errors near zero. With {cmd:firststage()}, the original estimates
+are also stored under the specified name.
 
 {pstd}
 When there is no imputation, {cmd:igras} replaces any earlier estimates
@@ -1425,8 +1534,11 @@ in {cmd:e()}. In all cases it stores the following results:
 {synopt:{cmd:e(cmd)}}{cmd:igras}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
 {synopt:{cmd:e(title)}}Imputation-Initialized Generalized RAS{p_end}
+{synopt:{cmd:e(estat_cmd)}}{cmd:igras estat}{p_end}
 {synopt:{cmd:e(seed_cmd)}}backend of stage 1: {cmd:tmpinvl2},
        {cmd:tmpinv} or {cmd:none} (no imputation){p_end}
+{synopt:{cmd:e(seed_cmdline)}}call of the backend of stage 1, after an
+       imputation{p_end}
 {synopt:{cmd:e(firststage)}}name of the stored fit of {cmd:tmpinvi},
        if requested{p_end}
 
@@ -1434,6 +1546,12 @@ in {cmd:e()}. In all cases it stores the following results:
 {synopt:{cmd:e(X)}}balanced table{p_end}
 {synopt:{cmd:e(X_seed)}}seed passed to GRAS (imputed, supplied
        or completed from earlier tables){p_end}
+{synopt:{cmd:e(X_first)}}original fitted table of {cmd:tmpinvi}, after an
+       imputation{p_end}
+{synopt:{cmd:e(gras_brow)}}row targets of the balancing (column
+       vector){p_end}
+{synopt:{cmd:e(gras_bcol)}}column targets of the balancing (row
+       vector){p_end}
 {synopt:{cmd:e(gras_info)}}the six GRAS scalars above, in the order
        converged, iterations, seed error, row error, column error,
        error{p_end}
@@ -1537,10 +1655,32 @@ Give a stub or as many names as columns.{p_end}
 
 {phang}
 {bf:replay requires the backend used to estimate the seed} (198),
-{bf:reduced() requires an imputed seed} (198){p_end}
+{bf:firststage and reduced() require an imputed seed} (198){p_end}
 {pmore}
-Replay with the original backend; {cmd:reduced()} needs a reduced first
-stage.{p_end}
+Replay the first stage with the original backend. Without an imputation
+there is no first stage to replay.{p_end}
+
+{phang}
+{bf:estat ... requires a first stage; without an imputation use estat}
+{bf:balance or estat change} (321){p_end}
+{pmore}
+The subcommand belongs to {helpb tmpinvi}, which was not called.{p_end}
+
+{phang}
+{bf:firststage() requires an estimate by tmpinvi} (198),
+{bf:firststage() allows names of at most 27 characters} (198),
+{bf:firststage() does not allow the name _all} (198),
+{bf:estimates ... already stored} (110){p_end}
+{pmore}
+Give a new name. {cmd:estimates store} adds the variable
+{cmd:_est_}{it:name}, which limits the name to 27 characters, and reads
+{bf:_all} as every set of stored estimates.{p_end}
+
+{phang}
+{bf:targets of the balancing not found} (301){p_end}
+{pmore}
+{cmd:estat balance} needs {cmd:e(gras_brow)} and {cmd:e(gras_bcol)}.
+Results saved by an earlier version lack them; estimate again.{p_end}
 
 {phang}
 {bf:Warning: GRAS row/column ... misses its target}{p_end}
@@ -1837,6 +1977,16 @@ tables. It allows a cell to become zero, take a nonzero value or change
 sign. The current row and column totals must be exact. For each proposed
 measurement, the command also gives the expected reduction in WAPE
 per unit of cost.{p_end}
+
+{pstd}
+{cmd:igras} keeps the results of both stages. A replay shows the balanced
+table, and {cmd:estat balance} and {cmd:estat change} describe the
+balancing. {cmd:igras, firststage} replays the estimates of
+{helpb tmpinvi}, {cmd:igras, firststage(}{it:name}{cmd:)} stores them
+after the fit, and the other {cmd:estat} subcommands are passed to
+{cmd:tmpinvi}. The new stored results are {cmd:e(X_first)},
+{cmd:e(gras_brow)}, {cmd:e(gras_bcol)}, {cmd:e(seed_cmdline)} and, also
+after {cmd:noimpute}, {cmd:e(estat_cmd)}.{p_end}
 
 {title:What's new in version 2.2.0}
 

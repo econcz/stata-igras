@@ -17,49 +17,83 @@ program define igras, eclass byable(recall)
 		also cover the doubt whether a subtotal or the updated table is wrong
 		where the two are far apart.
 
-		The stage 1 results of tmpinvi stay in e(); the seed, the balanced
-		table and the GRAS diagnostics are added as e(X_seed), e(X) and
-		e(gras_*), the results of version 2.0 as e(se), e(lower), e(upper)
-		and e(rec_*).
+		The balanced table is the main result: e(X), with the seed, the
+		targets and the GRAS diagnostics in e(X_seed), e(gras_brow),
+		e(gras_bcol) and e(gras_*), and the results of version 2.0 in e(se),
+		e(lower), e(upper) and e(rec_*). The stage 1 results of tmpinvi stay
+		in e(), its fitted table as e(X_first) and its call as
+		e(seed_cmdline). igras, firststage replays them, firststage(name)
+		stores them as estimates of their own. estat balance and estat change
+		describe stage 2; other estat subcommands are passed to tmpinvi.
 
 		Author: Ilya Bolotov, MBA, Ph.D.
-		Date: 28 December 2026
+		Date: 29 December 2026
 	*/
 	tempname seed fit info hold
 	gettoken sub args : 0, parse(" ,")
 	local estat = "`sub'"=="estat"
 	// noimpute and ival() always ask for an estimation, even if the margins
 	// are missing.
-	if `estat' | replay() &                                                  ///
+	if `estat' | replay() &                                                 ///
 		!ustrregexm(`"`0'"', "b(row|col)[(]|ival[(]|(^|[ ,])noimp") {
 		if _by() error 190
 		if "`e(cmd)'" != "igras" error 301
 		if `estat' {
-			if "`e(seed_cmd)'"=="none" error 321
+			// balance and change describe stage 2 and leave e() alone.
+			gettoken what rest : args, parse(" ,")
+			local n = strlen(`"`what'"')
+			if `n'>=3 & `"`what'"'==substr("balance",1,`n') {
+				_igras_estat_balance `rest'
+				exit
+			}
+			if `n'>=2 & `"`what'"'==substr("change",1,`n') {
+				_igras_estat_change `rest'
+				exit
+			}
+			// Every other subcommand belongs to the first stage.
+			if "`e(seed_cmd)'"=="none" {
+				di as err "estat `what' requires a first stage; without "   ///
+					"an imputation use estat balance or estat change"
+				exit 321
+			}
 		}
-		else syntax [, REDuced(numlist int max=1) PYthon L2]
-		if ("`python'"!="" & "`e(seed_cmd)'"!="tmpinv") |                    ///
+		else if ustrregexm(`"`0'"', "first[a-z]*[(]") {
+			// Store the estimates of tmpinvi after the fit.
+			syntax , FIRSTstage(name)
+			_igras_first `firststage'
+			exit
+		}
+		else syntax [, FIRSTstage REDuced(numlist int max=1) PYthon L2]
+		if ("`python'"!="" & "`e(seed_cmd)'"!="tmpinv") |                   ///
 		   ("`l2'"!="" & "`e(seed_cmd)'"!="tmpinvl2") {
 			di as err "replay requires the backend used to estimate the seed"
 			exit 198
 		}
 		// The L2 backend loads a saved block on replay. Keep the two
 		// whole tables and diagnostics across that change of estimates.
-		if "`e(seed_cmd)'"=="none" & "`reduced'"!="" {
-			di as err "reduced() requires an imputed seed"
+		if "`e(seed_cmd)'"=="none" & "`firststage'`reduced'"!="" {
+			di as err "firststage and reduced() require an imputed seed"
 			exit 198
+		}
+		// The balanced table is the main result. A plain replay shows
+		// stage 2 and leaves e() as it is.
+		if !`estat' & "`firststage'`reduced'`python'`l2'"=="" {
+			_igras_replay
+			exit
 		}
 		matrix `seed' = e(X_seed)
 		matrix `fit' = e(X)
 		matrix `info' = e(gras_info)
 		local backend `e(seed_cmd)'
 		local firststage `e(firststage)'
-		local cmdline `"`e(cmdline)'"'
+		// Read the two command lines without expanding their macros.
+		mata: st_local("cmdline",st_global("e(cmdline)"))
+		mata: st_local("seedline",st_global("e(seed_cmdline)"))
 		local route `e(rec_route)'
 		local reports `e(rec_reports)'
 		local notes `"`e(rec_notes)'"'
-		foreach s in se lower upper rec_rows rec_cols rec_subtotals          ///
-			rec_info rec_doubt {
+		foreach s in se lower upper rec_rows rec_cols rec_subtotals         ///
+			rec_info rec_doubt gras_brow gras_bcol X_first {
 			tempname `s'
 			capture confirm matrix e(`s')
 			if !_rc matrix ``s'' = e(`s')
@@ -68,23 +102,25 @@ program define igras, eclass byable(recall)
 		// Loading a block replaces e(). Restore the fit on error. On
 		// success keep the block diagnostics and both whole tables.
 		_est hold `hold', copy restore
-		// tmpinv displays e(title) above the summary of a block.
-		if "`backend'"=="tmpinv" ereturn local title TMPinv estimation
+		// The backend works on its own results: its table, names and call.
+		mata: _igras_strip()
 		if `estat' {
 			`backend' estat `args'
 			local quietly quietly
 		}
-		else if "`backend'"!="none" {
+		else {
 			di as txt "Stage 1: TMPinvi seed (before balancing)"
 			`backend', `options'
 		}
 		`quietly' _igras_post `seed' `fit' `info' `backend'
+		_igras_keep `gras_brow' `gras_bcol' `X_first'
+		ereturn local seed_cmdline `"`macval(seedline)'"'
 		if "`route'"!="" {
-			`quietly' _igras_report `se' `lower' `upper' `rec_rows'          ///
-				`rec_cols' `rec_subtotals' `rec_info' `rec_doubt' `route'    ///
+			`quietly' _igras_report `se' `lower' `upper' `rec_rows'         ///
+				`rec_cols' `rec_subtotals' `rec_info' `rec_doubt' `route'   ///
 				`reports' `"`notes'"'
 		}
-		ereturn local cmdline `"`cmdline'"'
+		ereturn local cmdline `"`macval(cmdline)'"'
 		ereturn local firststage `firststage'
 		_est drop `hold'
 		exit
@@ -108,54 +144,43 @@ program define _igras_estimate, eclass
 	version 16.0
 	gettoken group 0 : 0
 	if `group' gettoken index 0 : 0
-	tempname seed fit info se lower upper rec_rows rec_cols rec_subtotals    ///
-		rec_info rec_doubt
+	tempname seed fit info se lower upper rec_rows rec_cols rec_subtotals   ///
+		rec_info rec_doubt trow tcol first
 	tempvar id es
 	tempfile output
-	syntax [anything] [if] [in], BROW(string) BCOL(string) [                 ///
-		GRASTOLerance(string) GRASITERations(integer 1000)                   ///
-		Get(namelist) DOUBLE UPdate REPLACE FORCE FORmat(string)             ///
-		PREestimation(string asis) ILOWERbound(name) IUPPERbound(name)       ///
-		POSTestimation(string asis)                                          ///
-		LOWERbound(string) UPPERbound(string) EXACTdiagonal                  ///
-		i(string) j(string) Slackvars(string) Z(name) SYMmetric              ///
-		noIMPute AROW(string) ACOL(string) SEROW(string) SECOL(string)       ///
-		BSUB(string) SESUB(string) SUB(name) HISTory(namelist)               ///
-		REPORTs(string) CONFLict(string) LEVel(string) DOUBT                 ///
+	syntax [anything] [if] [in], BROW(string) BCOL(string) [                ///
+		GRASTOLerance(string) GRASITERations(integer 1000)                  ///
+		Get(namelist) DOUBLE UPdate REPLACE FORCE FORmat(string)            ///
+		PREestimation(string asis) ILOWERbound(name) IUPPERbound(name)      ///
+		POSTestimation(string asis)                                         ///
+		LOWERbound(string) UPPERbound(string) EXACTdiagonal                 ///
+		i(string) j(string) Slackvars(string) Z(name) SYMmetric             ///
+		noIMPute AROW(string) ACOL(string) SEROW(string) SECOL(string)      ///
+		BSUB(string) SESUB(string) SUB(name) HISTory(namelist)              ///
+		REPORTs(string) CONFLict(string) LEVel(string) DOUBT                ///
 		DOUBTs(string) FIRSTstage(name) *]
 	if "`firststage'"!="" {
 		if `group' error 190
 		// Check the sample variable before get() can replace data.
-		capture confirm name _est_`firststage'
-		if _rc {
-			di as err "firststage() allows names of at most 27 characters"
-			exit 198
-		}
-		quietly estimates dir
-		local names `r(names)'
-		if `: list firststage in names' {
-			di as err "estimates `firststage' already stored"
-			exit 110
-		}
-		confirm new variable _est_`firststage'
+		_igras_name `firststage'
 	}
-	if (`"`i'"'!="" & real(`"`i'"')!=1) | (`"`j'"'!="" & real(`"`j'"')!=1)   ///
+	if (`"`i'"'!="" & real(`"`i'"')!=1) | (`"`j'"'!="" & real(`"`j'"')!=1)  ///
 		| "`slackvars'`z'`symmetric'"!="" {
-		di as err "iGRAS requires ungrouped equality margins; "              ///
+		di as err "iGRAS requires ungrouped equality margins; "             ///
 			"no Z() or symmetric"
 		exit 198
 	}
-	if "`impute'"!="" & (!inlist(`"`anything'"',"","full") |                 ///
+	if "`impute'"!="" & (!inlist(`"`anything'"',"","full") |                ///
 		trim(`"`preestimation'`postestimation'`i'`j'`update'"')!="") {
-		di as err "noimpute does not accept blocks, i(), j(), update, "      ///
+		di as err "noimpute does not accept blocks, i(), j(), update, "     ///
 			"preestimation() or postestimation()"
 		exit 198
 	}
 	if `"`reports'"'=="" local reports huber
 	if `"`conflict'"'=="" local conflict error
-	if !inlist(`"`reports'"',"huber","gls","bounded") |                      ///
+	if !inlist(`"`reports'"',"huber","gls","bounded") |                     ///
 		!inlist(`"`conflict'"',"error","rescale") {
-		di as err "reports() must be huber, gls or bounded, conflict() "     ///
+		di as err "reports() must be huber, gls or bounded, conflict() "    ///
 			"must be error or rescale"
 		exit 198
 	}
@@ -168,14 +193,14 @@ program define _igras_estimate, eclass
 	// doubt and doubt(numbers) are one option for the user.
 	mata: (void) _igras_shares()
 	// Without a new option the code of version 1.0 runs.
-	local extended = "`conflict'"=="rescale" |                               ///
+	local extended = "`conflict'"=="rescale" |                              ///
 		`"`arow'`acol'`serow'`secol'`bsub'`sesub'`sub'`history'"'!=""
 	// Keep the decimal literal intact: syntax's real option shortens it.
 	if `"`grastolerance'"'=="" local grastolerance 1e-10
 	confirm number `grastolerance'
-	if !inrange(`grasiterations',1,2147483647) | real("`grastolerance'")<=0  ///
+	if !inrange(`grasiterations',1,2147483647) | real("`grastolerance'")<=0 ///
 		| real("`grastolerance'")>=1 {
-		di as err "iGRAS requires positive grasiterations() and "            ///
+		di as err "iGRAS requires positive grasiterations() and "           ///
 			"grastolerance() in (0,1)"
 		exit 198
 	}
@@ -244,7 +269,7 @@ program define _igras_estimate, eclass
 		foreach v of local ival {
 			quietly count if `es' & missing(`v')
 			if r(N) {
-				di as err "noimpute requires a complete table; "             ///
+				di as err "noimpute requires a complete table; "            ///
 					"`v' has missing values"
 				exit 416
 			}
@@ -260,12 +285,13 @@ program define _igras_estimate, eclass
 		foreach side in lowerbound upperbound {
 			_igras_numbers `side' ``side''
 		}
-		local solver = "`anything'"!="full" |                                ///
+		local solver = "`anything'"!="full" |                               ///
 			trim(`"`preestimation'`options'"')!=""
 		local prior = cond("`ival'"=="","","ival(`ival')")
 		local seedcmd `"tmpinvi `anything' if `es', `prior' `options'"'
 		mata: _igras_reconcile("`es'")
 		local backend = cond("`route'"=="tmpinvi","`e(cmd)'","none")
+		// _igras_reconcile left the targets given to GRAS in trow, tcol.
 	}
 	else if "`impute'"!="" {
 		mkmat `ival' if `es', matrix(`seed')
@@ -280,27 +306,43 @@ program define _igras_estimate, eclass
 			quietly generate double `copy' = `v'
 			local copies `copies' `copy'
 		}
-		tmpinvi `anything' `if' `in', brow(`brow') bcol(`bcol')              ///
+		tmpinvi `anything' `if' `in', brow(`brow') bcol(`bcol')             ///
 			`constraints' `options'
 		local backend `e(cmd)'
+		mata: st_local("seedline",st_global("e(cmdline)"))
 		matrix `seed' = e(X)
+		matrix `first' = e(X)
 		mata: st_local("bad", strofreal(any(st_matrix("e(replaced)"):!=0)))
 		if `bad' {
 			di as err "iGRAS requires a complete fit without replaced cells"
 			exit 459
 		}
 		quietly generate byte `es' = e(sample)
-		mata: st_replacematrix("`seed'",_igras_fit(st_matrix("`seed'"),      ///
-			"`copies'"=="" ? J(0,0,.) :                                      ///
+		mata: st_replacematrix("`seed'",_igras_fit(st_matrix("`seed'"),     ///
+			"`copies'"=="" ? J(0,0,.) :                                     ///
 			st_data(.,tokens("`copies'"),"`es'")))
 	}
 	if !`extended' {
-		igras_balance `seed' if `es', brow(`targetrow') bcol(`targetcol')    ///
-			tolerance(`grastolerance') iterations(`grasiterations')          ///
+		igras_balance `seed' if `es', brow(`targetrow') bcol(`targetcol')   ///
+			tolerance(`grastolerance') iterations(`grasiterations')         ///
 			`constraints'
 		matrix `fit' = r(X)
 		matrix `info' = r(info)
+		// The targets as igras_balance read them: a matrix or a variable.
+		foreach side in row col {
+			capture confirm matrix `target`side''
+			if !_rc matrix `t`side'' = `target`side''
+			else quietly mkmat `target`side'' if `es', matrix(`t`side'')
+		}
 	}
+	matrix `trow' = vec(`trow')
+	matrix `tcol' = vec(`tcol')'
+	local names : rowfullnames `fit'
+	matrix rownames `trow' = `names'
+	matrix colnames `trow' = target
+	local names : colfullnames `fit'
+	matrix colnames `tcol' = `names'
+	matrix rownames `tcol' = target
 	if "`firststage'"!="" & "`backend'"=="none" {
 		di as err "firststage() requires an estimate by tmpinvi"
 		exit 198
@@ -313,7 +355,7 @@ program define _igras_estimate, eclass
 			exit 198
 		}
 		if `n'==1 {
-			mata: st_local("get", invtokens("`get'" :+                       ///
+			mata: st_local("get", invtokens("`get'" :+                      ///
 				strofreal(1..cols(st_matrix("`fit'")))))
 		}
 		if "`firststage'"!="" {
@@ -327,7 +369,7 @@ program define _igras_estimate, eclass
 		quietly keep if `es'
 		tempname solution
 		mata: `solution' = st_matrix("`fit'")
-		capture noisily getmata (`get')=`solution', `double' `update'        ///
+		capture noisily getmata (`get')=`solution', `double' `update'       ///
 			`replace' `force'
 		local rc = _rc
 		mata: mata drop `solution'
@@ -347,10 +389,12 @@ program define _igras_estimate, eclass
 	// Store the original fit, with its own e(X) and estimation sample.
 	if "`firststage'"!="" estimates store `firststage'
 	_igras_post `seed' `fit' `info' `backend'
+	_igras_keep `trow' `tcol' `first'
+	ereturn local seed_cmdline `"`macval(seedline)'"'
 	ereturn local firststage `firststage'
 	if `extended' {
-		_igras_report `se' `lower' `upper' `rec_rows' `rec_cols'             ///
-			`rec_subtotals' `rec_info' `rec_doubt' `route' `reports'         ///
+		_igras_report `se' `lower' `upper' `rec_rows' `rec_cols'            ///
+			`rec_subtotals' `rec_info' `rec_doubt' `route' `reports'        ///
 			`"`notes'"'
 	}
 end
@@ -376,17 +420,159 @@ program define _igras_post, eclass
 	ereturn matrix X = `fit'
 	ereturn matrix gras_info = `info'
 	ereturn local seed_cmd `backend'
-	if "`backend'"!="none" ereturn local estat_cmd igras estat
+	ereturn local estat_cmd igras estat
 	ereturn local cmd igras
 	ereturn local title Imputation-Initialized Generalized RAS
-	local stage = cond("`backend'"=="none","","Stage 2: ")
 	if "`backend'"!="none" di
-	di as txt "`stage'GRAS converged in " as res e(gras_iterations)          ///
-		as txt " sweeps; max scaled margin error "                           ///
-		as res e(gras_seed_error)                                            ///
+	_igras_show
+end
+
+program define _igras_show
+	version 16.0
+	// The two lines of stage 2, after the fit and on replay.
+	local stage = cond("`e(seed_cmd)'"=="none","","Stage 2: ")
+	di as txt "`stage'GRAS converged in " as res e(gras_iterations)         ///
+		as txt " sweeps; max scaled margin error "                          ///
+		as res e(gras_seed_error)                                           ///
 		as txt " -> " as res e(gras_error)
-	di as txt "Final max absolute errors: rows " as res e(gras_row_error)    ///
+	di as txt "Final max absolute errors: rows " as res e(gras_row_error)   ///
 		as txt ", columns " as res e(gras_col_error)
+end
+
+program define _igras_keep, eclass
+	version 16.0
+	// Targets of the balancing and the original fitted table of tmpinvi.
+	args brow bcol first
+	foreach s in brow bcol {
+		capture confirm matrix ``s''
+		if !_rc ereturn matrix gras_`s' = ``s''
+	}
+	capture confirm matrix `first'
+	if !_rc ereturn matrix X_first = `first'
+end
+
+program define _igras_replay
+	version 16.0
+	// The main result: stage 2 and, with the options of version 2.0, the
+	// reconciliation. e() is not changed.
+	di as txt "`e(title)'"
+	if "`e(seed_cmd)'"!="none" {
+		di as txt "Stage 1: seed imputed by " as res "`e(seed_cmd)'"        ///
+			as txt " (replay: {bf:igras, firststage})"
+	}
+	_igras_show
+	if "`e(rec_route)'"!="" {
+		mata: _igras_summary()
+		local notes `"`e(rec_notes)'"'
+		foreach note of local notes {
+			di as txt "{p 0 6 2}Note: `note'{p_end}"
+		}
+	}
+end
+
+program define _igras_name
+	version 16.0
+	// A new name for stored estimates and a free sample variable.
+	args name
+	if "`name'"=="_all" {
+		di as err "firststage() does not allow the name _all"
+		exit 198
+	}
+	capture confirm name _est_`name'
+	if _rc {
+		di as err "firststage() allows names of at most 27 characters"
+		exit 198
+	}
+	quietly estimates dir
+	local names `r(names)'
+	if `: list name in names' {
+		di as err "estimates `name' already stored"
+		exit 110
+	}
+	confirm new variable _est_`name'
+end
+
+program define _igras_first, eclass
+	version 16.0
+	// Store the results of tmpinvi under a new name after the fit. The
+	// results of igras come back as they were.
+	args name
+	if "`e(seed_cmd)'"=="none" {
+		di as err "firststage() requires an estimate by tmpinvi"
+		exit 198
+	}
+	_igras_name `name'
+	tempname hold
+	_estimates hold `hold', copy restore
+	mata: _igras_strip()
+	estimates store `name'
+	_estimates unhold `hold'
+	ereturn local firststage `name'
+end
+
+program define _igras_estat_balance, rclass
+	version 16.0
+	// estat balance: the totals of the seed and of the balanced table.
+	syntax [, noLIst FORmat(string)]
+	if "`format'"=="" local format %12.0g
+	confirm numeric format `format'
+	tempname rows cols info
+	mata: _igras_margins("`rows'","`cols'","`info'")
+	di as txt _n "Totals before and after balancing (GRAS)"
+	if "`list'"=="" {
+		matlist `rows', format(`format') title("Rows") names(all)
+		matlist `cols', format(`format') title("Columns") names(all)
+		di
+	}
+	di as txt "Largest absolute gap, rows:    seed " as res el(`info',1,1)  ///
+		as txt ", balanced " as res el(`info',1,2)
+	di as txt "Largest absolute gap, columns: seed " as res el(`info',1,3)  ///
+		as txt ", balanced " as res el(`info',1,4)
+	local j 0
+	foreach s in row_seed_error row_error col_seed_error col_error {
+		local ++j
+		return scalar `s' = el(`info',1,`j')
+	}
+	return matrix rows = `rows'
+	return matrix cols = `cols'
+end
+
+program define _igras_estat_change, rclass
+	version 16.0
+	// estat change: the balanced table compared with the seed.
+	syntax [, LIst FORmat(string)]
+	if "`format'"=="" local format %12.0g
+	confirm numeric format `format'
+	tempname change ratio info
+	mata: _igras_changes("`change'","`ratio'","`info'")
+	di as txt _n "Change of the seed by balancing (GRAS)" _n
+	local j 0
+	foreach s in cells zeros negative changed signs {
+		local ++j
+		return scalar `s' = el(`info',1,`j')
+	}
+	foreach s in mean max max_relative wape {
+		local ++j
+		return scalar `s' = el(`info',1,`j')
+	}
+	di as txt "  Cells                        = " as res %10.0g return(cells)
+	di as txt "  Zero cells of the seed       = " as res %10.0g return(zeros)
+	di as txt "  Negative cells of the seed   = " as res %10.0g             ///
+		return(negative)
+	di as txt "  Changed cells                = " as res %10.0g             ///
+		return(changed)
+	di as txt "  Changed signs                = " as res %10.0g return(signs)
+	di as txt "  Mean absolute change         = " as res %10.0g return(mean)
+	di as txt "  Largest absolute change      = " as res %10.0g return(max)
+	di as txt "  Largest relative change      = " as res %10.0g             ///
+		return(max_relative)
+	di as txt "  WAPE (percent of the seed)   = " as res %10.0g return(wape)
+	if "`list'"!="" {
+		matlist `change', format(`format') names(all)                       ///
+			title("Balanced table minus seed")
+	}
+	return matrix change = `change'
+	return matrix ratio = `ratio'
 end
 
 program define _igras_numbers
@@ -4089,6 +4275,8 @@ struct _igras_old scalar _igras_older(real colvector b, real scalar nr,
 				"replaced cells")
 		}
 		old.Z = _igras_fit(st_matrix("e(X)"),old.prior)
+		stata("matrix " + st_local("first") + " = e(X)")
+		st_local("seedline",st_global("e(cmdline)"))
 		old.notes = old.notes,"the missing cells were filled in by TMPinvi " +
 			"from the " + (given ? "older" : "new") + " totals " +
 			(rescaled ? "(rescaled to their mean) " : "") +
@@ -4218,6 +4406,8 @@ void _igras_reconcile(string scalar touse)
 	                         rc),1)
 	if (rc) exit(rc)
 	st_matrix(st_local("info"),st_matrix("r(info)"))
+	st_matrix(st_local("trow"),target[|1 \ nr|])
+	st_matrix(st_local("tcol"),target[|nr+1 \ n|])
 	y = y:*!fixed
 
 	// Step 4.
@@ -4398,5 +4588,91 @@ void _igras_store(string scalar macro, real matrix x, string rowvector r,
 	st_matrix(st_local(macro),x)
 	st_matrixrowstripe(st_local(macro),(J(cols(r),1,""),r'))
 	st_matrixcolstripe(st_local(macro),(J(cols(c),1,""),c'))
+}
+
+// Turn the current e() into the results of tmpinvi: remove what igras
+// added and put back the fitted table, the names and the call. The caller
+// holds a copy of the results of igras.
+void _igras_strip()
+{
+	string rowvector s
+	string scalar backend
+	real scalar i
+
+	backend = st_global("e(seed_cmd)")
+	s = "gras_":+tokens("converged iterations seed_error row_error " +
+		"col_error error"),"rec_":+tokens("g tau_row tau_col phi a b " +
+		"factor updates held rounds level")
+	for (i=1; i<=cols(s); i++) st_numscalar("e("+s[i]+")",J(0,0,.))
+	if (rows(st_matrix("e(X_first)"))) {
+		st_matrix("e(X)",st_matrix("e(X_first)"))
+		st_matrixrowstripe("e(X)",st_matrixrowstripe("e(X_first)"))
+		st_matrixcolstripe("e(X)",st_matrixcolstripe("e(X_first)"))
+	}
+	s = tokens("X_seed X_first gras_info gras_brow gras_bcol")
+	if (st_global("e(rec_route)")!="") {
+		s = s,tokens("se lower upper rec_rows rec_cols rec_subtotals " +
+			"rec_info rec_doubt")
+	}
+	for (i=1; i<=cols(s); i++) st_matrix("e("+s[i]+")",J(0,0,.))
+	st_global("e(cmdline)",st_global("e(seed_cmdline)"))
+	st_global("e(cmd)",backend)
+	st_global("e(estat_cmd)",backend+" estat")
+	st_global("e(title)","TMPinv estimation")
+	s = tokens("seed_cmd seed_cmdline firststage rec_notes rec_reports " +
+		"rec_route")
+	for (i=1; i<=cols(s); i++) st_global("e("+s[i]+")","")
+}
+
+// estat balance: targets, totals of the seed and of the balanced table and
+// the remaining gaps, by row and by column.
+void _igras_margins(string scalar rows, string scalar cols,
+                    string scalar info)
+{
+	real matrix X, S, R, C
+	real colvector br, bc
+
+	X = st_matrix("e(X)")
+	S = st_matrix("e(X_seed)")
+	br = vec(st_matrix("e(gras_brow)"))
+	bc = vec(st_matrix("e(gras_bcol)"))
+	if (rows(br)!=rows(X) | rows(bc)!=cols(X)) {
+		_igras_stop(301,"targets of the balancing not found")
+	}
+	// The gaps are summed with the targets, so that no digits are lost.
+	R = br,quadrowsum(S),quadrowsum(X),quadrowsum((X,-br))
+	C = bc,quadcolsum(S)',quadcolsum(X)',quadcolsum((X \ -bc'))'
+	st_matrix(rows,R)
+	st_matrixrowstripe(rows,st_matrixrowstripe("e(X)"))
+	st_matrixcolstripe(rows,(J(4,1,""),tokens("target seed balanced gap")'))
+	st_matrix(cols,C)
+	st_matrixrowstripe(cols,st_matrixcolstripe("e(X)"))
+	st_matrixcolstripe(cols,(J(4,1,""),tokens("target seed balanced gap")'))
+	st_matrix(info,(max(abs(quadrowsum((S,-br)))),max(abs(R[.,4])),
+		max(abs(quadcolsum((S \ -bc')))),max(abs(C[.,4]))))
+}
+
+// estat change: differences and ratios of the balanced table and the seed.
+void _igras_changes(string scalar change, string scalar ratio,
+                    string scalar info)
+{
+	real matrix X, S, D
+	real colvector d, s
+
+	X = st_matrix("e(X)")
+	S = st_matrix("e(X_seed)")
+	D = X-S
+	d = abs(vec(D))
+	s = abs(vec(S))
+	st_matrix(change,D)
+	st_matrix(ratio,X:/S)
+	st_matrixrowstripe(change,st_matrixrowstripe("e(X)"))
+	st_matrixcolstripe(change,st_matrixcolstripe("e(X)"))
+	st_matrixrowstripe(ratio,st_matrixrowstripe("e(X)"))
+	st_matrixcolstripe(ratio,st_matrixcolstripe("e(X)"))
+	st_matrix(info,(rows(d),sum(s:==0),sum(vec(S):<0),sum(d:!=0),
+		sum(sign(vec(X)):!=sign(vec(S))),quadsum(d)/rows(d),max(d),
+		(any(s:!=0) ? max(select(d,s:!=0):/select(s,s:!=0)) : .),
+		100*quadsum(d)/quadsum(s)))
 }
 end
