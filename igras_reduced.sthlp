@@ -6,8 +6,8 @@
 
 {title:Syntax}
 
-{p 8 12 2}{cmd:igras_reduced, ival(}{it:matrix}{cmd:) brow(}{it:vector}{cmd:)
-bcol(}{it:vector}{cmd:)}
+{p 8 12 2}{cmd:igras_reduced, ival(}{it:matrix}{cmd:)}
+{cmd:brow(}{it:vector}{cmd:) bcol(}{it:vector}{cmd:)}
 {cmd:reduced(}{it:vector}{cmd:)} [{cmd:arow()} {cmd:acol()}
 {cmd:zerodiagonal(1)}]
 

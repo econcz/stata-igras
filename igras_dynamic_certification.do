@@ -1,4 +1,5 @@
 version 16.0
+
 tempname V S T P Q X
 matrix `V' = (60,40\40,60)
 matrix `S' = (100,100)
@@ -14,12 +15,12 @@ assert abs(`X'[2,3]) < 1e-10
 tempname H L W D
 matrix `H' = (60,40,40,60)
 matrix `L' = (1,0,0,0)
-igras_dynamic, ival(`V') brow(`S') bcol(`S') history(`H') tables(`T') ///
-	prob(`P') innovation(.25) individual(0) pooled(0) robust(0)       ///
+igras_dynamic, ival(`V') brow(`S') bcol(`S') history(`H') tables(`T')        ///
+	prob(`P') innovation(.25) individual(0) pooled(0) robust(0)              ///
 	sub(`L') bsub(70) sesub(.125) pbad(0)
 matrix `W' = r(weights)
 assert abs(`W'[1,4]-.6) < 1e-11 & abs(`W'[2,4]-.4) < 1e-11
-igras_dynamic, ival(`V') brow(`S') bcol(`S') history(`H') tables(`T') ///
+igras_dynamic, ival(`V') brow(`S') bcol(`S') history(`H') tables(`T')        ///
 	innovation(1) individual(1e10) pooled(0)
 matrix `D' = r(forecast_sd)
 assert abs(`D'[1,1]-sqrt(2)) < 1e-11

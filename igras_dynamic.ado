@@ -4,12 +4,12 @@ quietly findfile igras_bayes.mata
 include "`r(fn)'"
 program define igras_dynamic, rclass
 	version 16.0
-	syntax , IVAL(name) BROW(string) BCOL(string) [HISTORY(name) ///
-		GROUPS(string) DISCOUNT(string) INNOVATION(string) ///
-		INDIVIDUAL(string) POOLED(string) ROBUST(string) RESERVE(string) ///
-		TABLES(name) PROB(string) MUTABLE(string) MOVES(name) SUB(name) ///
-		BSUB(string) SESUB(string) SOURCE(string) PBAD(string) ///
-		BADSCALE(string) RHO(string) QUERY(name) RESOLUTION(string) ///
+	syntax , IVAL(name) BROW(string) BCOL(string) [HISTORY(name)             ///
+		GROUPS(string) DISCOUNT(string) INNOVATION(string)                   ///
+		INDIVIDUAL(string) POOLED(string) ROBUST(string) RESERVE(string)     ///
+		TABLES(name) PROB(string) MUTABLE(string) MOVES(name) SUB(name)      ///
+		BSUB(string) SESUB(string) SOURCE(string) PBAD(string)               ///
+		BADSCALE(string) RHO(string) QUERY(name) RESOLUTION(string)          ///
 		MISTAKE(string) COST(string) LEVEL(string) REDUCED(name)]
 	if "`tables'"=="" & "`reduced'"=="" {
 		tempname block

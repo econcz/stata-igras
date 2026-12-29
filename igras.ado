@@ -25,15 +25,20 @@ program define igras, eclass byable(recall)
 		Author: Ilya Bolotov, MBA, Ph.D.
 		Date: 28 December 2026
 	*/
-	tempname seed fit info
+	tempname seed fit info hold
+	gettoken sub args : 0, parse(" ,")
+	local estat = "`sub'"=="estat"
 	// noimpute and ival() always ask for an estimation, even if the margins
 	// are missing.
-	if replay() & ///
+	if `estat' | replay() &                                                  ///
 		!ustrregexm(`"`0'"', "b(row|col)[(]|ival[(]|(^|[ ,])noimp") {
 		if _by() error 190
 		if "`e(cmd)'" != "igras" error 301
-		syntax [, REDuced(numlist int max=1) PYthon L2]
-		if ("`python'"!="" & "`e(seed_cmd)'"!="tmpinv") | ///
+		if `estat' {
+			if "`e(seed_cmd)'"=="none" error 321
+		}
+		else syntax [, REDuced(numlist int max=1) PYthon L2]
+		if ("`python'"!="" & "`e(seed_cmd)'"!="tmpinv") |                    ///
 		   ("`l2'"!="" & "`e(seed_cmd)'"!="tmpinvl2") {
 			di as err "replay requires the backend used to estimate the seed"
 			exit 198
@@ -48,28 +53,40 @@ program define igras, eclass byable(recall)
 		matrix `fit' = e(X)
 		matrix `info' = e(gras_info)
 		local backend `e(seed_cmd)'
+		local firststage `e(firststage)'
 		local cmdline `"`e(cmdline)'"'
 		local route `e(rec_route)'
 		local reports `e(rec_reports)'
 		local notes `"`e(rec_notes)'"'
-		foreach s in se lower upper rec_rows rec_cols rec_subtotals        ///
+		foreach s in se lower upper rec_rows rec_cols rec_subtotals          ///
 			rec_info rec_doubt {
 			tempname `s'
 			capture confirm matrix e(`s')
 			if !_rc matrix ``s'' = e(`s')
 		}
 		if "`reduced'" != "" local options reduced(`reduced')
-		if "`backend'"!="none" {
+		// Loading a block replaces e(). Restore the fit on error. On
+		// success keep the block diagnostics and both whole tables.
+		_est hold `hold', copy restore
+		// tmpinv displays e(title) above the summary of a block.
+		if "`backend'"=="tmpinv" ereturn local title TMPinv estimation
+		if `estat' {
+			`backend' estat `args'
+			local quietly quietly
+		}
+		else if "`backend'"!="none" {
 			di as txt "Stage 1: TMPinvi seed (before balancing)"
 			`backend', `options'
 		}
-		_igras_post `seed' `fit' `info' `backend'
+		`quietly' _igras_post `seed' `fit' `info' `backend'
 		if "`route'"!="" {
-			_igras_report `se' `lower' `upper' `rec_rows' `rec_cols'     ///
-				`rec_subtotals' `rec_info' `rec_doubt' `route' `reports' ///
-				`"`notes'"'
+			`quietly' _igras_report `se' `lower' `upper' `rec_rows'          ///
+				`rec_cols' `rec_subtotals' `rec_info' `rec_doubt' `route'    ///
+				`reports' `"`notes'"'
 		}
 		ereturn local cmdline `"`cmdline'"'
+		ereturn local firststage `firststage'
+		_est drop `hold'
 		exit
 	}
 	// Failed estimation must not expose a prior result or an intermediate
@@ -82,44 +99,63 @@ program define igras, eclass byable(recall)
 		ereturn clear
 		exit `rc'
 	}
+	local line = strltrim(`"`macval(0)'"')
+	local sep = cond(substr(`"`macval(line)'"',1,1)==",",""," ")
+	ereturn local cmdline `"igras`sep'`macval(line)'"'
 end
 
 program define _igras_estimate, eclass
 	version 16.0
 	gettoken group 0 : 0
 	if `group' gettoken index 0 : 0
-	tempname seed fit info se lower upper rec_rows rec_cols rec_subtotals ///
+	tempname seed fit info se lower upper rec_rows rec_cols rec_subtotals    ///
 		rec_info rec_doubt
 	tempvar id es
 	tempfile output
-	syntax [anything] [if] [in], BROW(string) BCOL(string) [             ///
-		GRASTOLerance(string) GRASITERations(integer 1000)                ///
-		Get(namelist) DOUBLE UPdate REPLACE FORCE FORmat(string)         ///
-		PREestimation(string asis) ILOWERbound(name) IUPPERbound(name)   ///
-		POSTestimation(string asis)                                      ///
-		LOWERbound(string) UPPERbound(string) EXACTdiagonal               ///
-		i(string) j(string) Slackvars(string) Z(name) SYMmetric   ///
-		noIMPute AROW(string) ACOL(string) SEROW(string) SECOL(string)   ///
-		BSUB(string) SESUB(string) SUB(name) HISTory(namelist)           ///
-		REPORTs(string) CONFLict(string) LEVel(string) DOUBT              ///
-		DOUBTs(string) *]
-	if (`"`i'"'!="" & real(`"`i'"')!=1) | (`"`j'"'!="" & real(`"`j'"')!=1) ///
+	syntax [anything] [if] [in], BROW(string) BCOL(string) [                 ///
+		GRASTOLerance(string) GRASITERations(integer 1000)                   ///
+		Get(namelist) DOUBLE UPdate REPLACE FORCE FORmat(string)             ///
+		PREestimation(string asis) ILOWERbound(name) IUPPERbound(name)       ///
+		POSTestimation(string asis)                                          ///
+		LOWERbound(string) UPPERbound(string) EXACTdiagonal                  ///
+		i(string) j(string) Slackvars(string) Z(name) SYMmetric              ///
+		noIMPute AROW(string) ACOL(string) SEROW(string) SECOL(string)       ///
+		BSUB(string) SESUB(string) SUB(name) HISTory(namelist)               ///
+		REPORTs(string) CONFLict(string) LEVel(string) DOUBT                 ///
+		DOUBTs(string) FIRSTstage(name) *]
+	if "`firststage'"!="" {
+		if `group' error 190
+		// Check the sample variable before get() can replace data.
+		capture confirm name _est_`firststage'
+		if _rc {
+			di as err "firststage() allows names of at most 27 characters"
+			exit 198
+		}
+		quietly estimates dir
+		local names `r(names)'
+		if `: list firststage in names' {
+			di as err "estimates `firststage' already stored"
+			exit 110
+		}
+		confirm new variable _est_`firststage'
+	}
+	if (`"`i'"'!="" & real(`"`i'"')!=1) | (`"`j'"'!="" & real(`"`j'"')!=1)   ///
 		| "`slackvars'`z'`symmetric'"!="" {
-		di as err "iGRAS requires ungrouped equality margins; " ///
+		di as err "iGRAS requires ungrouped equality margins; "              ///
 			"no Z() or symmetric"
 		exit 198
 	}
-	if "`impute'"!="" & (!inlist(`"`anything'"',"","full") |            ///
+	if "`impute'"!="" & (!inlist(`"`anything'"',"","full") |                 ///
 		trim(`"`preestimation'`postestimation'`i'`j'`update'"')!="") {
-		di as err "noimpute does not accept blocks, i(), j(), update, " ///
+		di as err "noimpute does not accept blocks, i(), j(), update, "      ///
 			"preestimation() or postestimation()"
 		exit 198
 	}
 	if `"`reports'"'=="" local reports huber
 	if `"`conflict'"'=="" local conflict error
-	if !inlist(`"`reports'"',"huber","gls","bounded") |                ///
+	if !inlist(`"`reports'"',"huber","gls","bounded") |                      ///
 		!inlist(`"`conflict'"',"error","rescale") {
-		di as err "reports() must be huber, gls or bounded, conflict() " ///
+		di as err "reports() must be huber, gls or bounded, conflict() "     ///
 			"must be error or rescale"
 		exit 198
 	}
@@ -132,14 +168,14 @@ program define _igras_estimate, eclass
 	// doubt and doubt(numbers) are one option for the user.
 	mata: (void) _igras_shares()
 	// Without a new option the code of version 1.0 runs.
-	local extended = "`conflict'"=="rescale" |                         ///
+	local extended = "`conflict'"=="rescale" |                               ///
 		`"`arow'`acol'`serow'`secol'`bsub'`sesub'`sub'`history'"'!=""
 	// Keep the decimal literal intact: syntax's real option shortens it.
 	if `"`grastolerance'"'=="" local grastolerance 1e-10
 	confirm number `grastolerance'
-	if !inrange(`grasiterations',1,2147483647) | real("`grastolerance'")<=0 ///
+	if !inrange(`grasiterations',1,2147483647) | real("`grastolerance'")<=0  ///
 		| real("`grastolerance'")>=1 {
-		di as err "iGRAS requires positive grasiterations() and " ///
+		di as err "iGRAS requires positive grasiterations() and "            ///
 			"grastolerance() in (0,1)"
 		exit 198
 	}
@@ -208,7 +244,7 @@ program define _igras_estimate, eclass
 		foreach v of local ival {
 			quietly count if `es' & missing(`v')
 			if r(N) {
-				di as err "noimpute requires a complete table; " ///
+				di as err "noimpute requires a complete table; "             ///
 					"`v' has missing values"
 				exit 416
 			}
@@ -224,7 +260,7 @@ program define _igras_estimate, eclass
 		foreach side in lowerbound upperbound {
 			_igras_numbers `side' ``side''
 		}
-		local solver = "`anything'"!="full" |                          ///
+		local solver = "`anything'"!="full" |                                ///
 			trim(`"`preestimation'`options'"')!=""
 		local prior = cond("`ival'"=="","","ival(`ival')")
 		local seedcmd `"tmpinvi `anything' if `es', `prior' `options'"'
@@ -244,7 +280,7 @@ program define _igras_estimate, eclass
 			quietly generate double `copy' = `v'
 			local copies `copies' `copy'
 		}
-		tmpinvi `anything' `if' `in', brow(`brow') bcol(`bcol')      ///
+		tmpinvi `anything' `if' `in', brow(`brow') bcol(`bcol')              ///
 			`constraints' `options'
 		local backend `e(cmd)'
 		matrix `seed' = e(X)
@@ -254,16 +290,20 @@ program define _igras_estimate, eclass
 			exit 459
 		}
 		quietly generate byte `es' = e(sample)
-		mata: st_replacematrix("`seed'",_igras_fit(st_matrix("`seed'"), ///
-			"`copies'"=="" ? J(0,0,.) :                              ///
+		mata: st_replacematrix("`seed'",_igras_fit(st_matrix("`seed'"),      ///
+			"`copies'"=="" ? J(0,0,.) :                                      ///
 			st_data(.,tokens("`copies'"),"`es'")))
 	}
 	if !`extended' {
-		igras_balance `seed' if `es', brow(`targetrow') bcol(`targetcol') ///
-			tolerance(`grastolerance') iterations(`grasiterations')       ///
+		igras_balance `seed' if `es', brow(`targetrow') bcol(`targetcol')    ///
+			tolerance(`grastolerance') iterations(`grasiterations')          ///
 			`constraints'
 		matrix `fit' = r(X)
 		matrix `info' = r(info)
+	}
+	if "`firststage'"!="" & "`backend'"=="none" {
+		di as err "firststage() requires an estimate by tmpinvi"
+		exit 198
 	}
 	// Only a successfully balanced table can reach getmata.
 	if "`get'"!="" {
@@ -273,14 +313,21 @@ program define _igras_estimate, eclass
 			exit 198
 		}
 		if `n'==1 {
-			mata: st_local("get", invtokens("`get'" :+                ///
+			mata: st_local("get", invtokens("`get'" :+                       ///
 				strofreal(1..cols(st_matrix("`fit'")))))
+		}
+		if "`firststage'"!="" {
+			local sample _est_`firststage'
+			if `: list sample in get' {
+				di as err "get() would overwrite `sample'"
+				exit 110
+			}
 		}
 		if `group'>1 & "`update'`replace'"=="" local update update
 		quietly keep if `es'
 		tempname solution
 		mata: `solution' = st_matrix("`fit'")
-		capture noisily getmata (`get')=`solution', `double' `update' ///
+		capture noisily getmata (`get')=`solution', `double' `update'        ///
 			`replace' `force'
 		local rc = _rc
 		mata: mata drop `solution'
@@ -297,13 +344,15 @@ program define _igras_estimate, eclass
 	}
 	if "`backend'"=="none" ereturn post, esample(`es')
 	else ereturn repost, esample(`es')
+	// Store the original fit, with its own e(X) and estimation sample.
+	if "`firststage'"!="" estimates store `firststage'
 	_igras_post `seed' `fit' `info' `backend'
+	ereturn local firststage `firststage'
 	if `extended' {
-		_igras_report `se' `lower' `upper' `rec_rows' `rec_cols'         ///
-			`rec_subtotals' `rec_info' `rec_doubt' `route' `reports'     ///
+		_igras_report `se' `lower' `upper' `rec_rows' `rec_cols'             ///
+			`rec_subtotals' `rec_info' `rec_doubt' `route' `reports'         ///
 			`"`notes'"'
 	}
-	ereturn local cmdline `"igras `0'"'
 end
 
 program define _igras_known
@@ -327,15 +376,16 @@ program define _igras_post, eclass
 	ereturn matrix X = `fit'
 	ereturn matrix gras_info = `info'
 	ereturn local seed_cmd `backend'
+	if "`backend'"!="none" ereturn local estat_cmd igras estat
 	ereturn local cmd igras
 	ereturn local title Imputation-Initialized Generalized RAS
 	local stage = cond("`backend'"=="none","","Stage 2: ")
 	if "`backend'"!="none" di
-	di as txt "`stage'GRAS converged in " as res e(gras_iterations) ///
-		as txt " sweeps; max scaled margin error "                   ///
-		as res e(gras_seed_error)                                      ///
+	di as txt "`stage'GRAS converged in " as res e(gras_iterations)          ///
+		as txt " sweeps; max scaled margin error "                           ///
+		as res e(gras_seed_error)                                            ///
 		as txt " -> " as res e(gras_error)
-	di as txt "Final max absolute errors: rows " as res e(gras_row_error) ///
+	di as txt "Final max absolute errors: rows " as res e(gras_row_error)    ///
 		as txt ", columns " as res e(gras_col_error)
 end
 

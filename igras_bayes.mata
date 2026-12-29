@@ -1567,6 +1567,7 @@ void _ib_reduced(real matrix seed, real matrix center)
 	_ib_put("reduction", info \ g \ h)
 }
 
+
 void _ib_main()
 {
 	struct _ib_hard scalar h

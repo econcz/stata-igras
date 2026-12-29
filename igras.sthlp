@@ -78,6 +78,10 @@ also be used on its own for a matrix.
 {synopt :{opt py:thon}}Call {helpb tmpinv} (Python) regardless of
         {cmd:alpha()}. {cmd:alpha(1)} selects L2 unless {cmd:python} is
         specified.{p_end}
+{synopt :{opt first:stage(name)}}Store the estimates of {helpb tmpinvi}
+        under a new name of at most 27 characters before posting the
+        balanced table. Leave {cmd:_est_}{it:name} free. Requires an
+        imputation. May not be combined with {cmd:by:}.{p_end}
 {synopt :{it:tmpinvi_options}}Other options of {helpb tmpinvi} (e.g.
         {cmd:r()}, {cmd:alpha()}, {cmd:preestimation()},
         {cmd:postestimation()}, {cmd:ilowerbound()}, {cmd:iupperbound()},
@@ -1101,9 +1105,33 @@ The name was used earlier: IGRAS of Huang, Kobayashi and Tanji (2008) means
 Typed without arguments, {cmd:igras} replays the last result. For a
 reduced model, {cmd:reduced(}{it:#}{cmd:)} loads the results of a fitted
 block of the first stage without rebalancing; the replay uses the original
-backend, and an explicit {cmd:l2} or {cmd:python} must match it. After
-{cmd:noimpute}, only the GRAS results are replayed. The postestimation
-commands of {helpb tmpinvi} apply to the stage 1 results.
+backend, and an explicit {cmd:l2} or {cmd:python} must match it.
+
+{pstd}
+After an imputation, {cmd:estat corr} and {cmd:estat ttest} apply to the
+first stage. For example, {cmd:estat corr, reduced(1)} selects the first
+block. Without {cmd:reduced()}, the last block is used, even after
+replay of another block. With the Python backend, {cmd:estat cvalpha}
+is also available.
+See {helpb tmpinvi} for the options and stored results. The diagnostics
+refer to the fit of {cmd:tmpinvi}, before GRAS. The two whole tables and
+the results of balancing remain in {cmd:e()}.
+
+{pstd}
+Use {cmd:firststage(imputed)} to keep a separate copy of the original
+estimates. Store the balanced result before restoring the first stage.
+After {cmd:estimates restore imputed}, {cmd:e(X)} is the original fitted
+table and the postestimation commands of {cmd:tmpinvi} are available.
+The usual requirements of {cmd:tmpinvi} apply. In particular, keep the
+file of the fitted blocks of a reduced L2 model. Storing the estimates
+does not copy this file.
+
+{pstd}
+If {cmd:e(seed_cmd)} is {cmd:none}, there was no imputation. This occurs
+with {cmd:noimpute} and, with the options of version 2.0, if the older
+table is complete or if {cmd:history()} together with both {cmd:arow()}
+and {cmd:acol()} supplies the missing cells. Only the balancing results
+can be replayed.
 
 {marker remarks}{...}
 {title:Remarks}
@@ -1128,9 +1156,19 @@ rounding. Accounting balance does not establish predictive accuracy.
         {cmd:  end}
         {cmd:. matrix br = (8.9 \ -6.2)}
         {cmd:. matrix bc = (5.4, -6, 3.3)}
-{p 8 12 2}{cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1)
-grastol(1e-12)}{p_end}
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) }{...}
+{cmd:grastol(1e-12)}
         {cmd:. matrix list e(X_seed)}
+        {cmd:. matrix list e(X)}
+
+        * Keep both estimates and examine the fit of tmpinvi
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1-p3) r(1) }{...}
+{cmd:firststage(imputed)}
+        {cmd:. estimates store balanced}
+        {cmd:. estimates restore imputed}
+        {cmd:. matrix list e(X)}
+        {cmd:. estat corr}
+        {cmd:. estimates restore balanced}
         {cmd:. matrix list e(X)}
 
         * 1. Pure GRAS: rebalancing a complete table
@@ -1167,8 +1205,8 @@ grastol(1e-12)}{p_end}
         {cmd:. matrix A  = (4, -1, 3 \ 1, -5, -2)}
         {cmd:. matrix br = (13.75 \ -8.5)}
         {cmd:. matrix bc = (8.5, -5.25, 2)}
-{p 8 12 2}{cmd:. capture noisily igras_balance A, brow(br) bcol(bc)
-tolerance(1e-12) iterations(5)}{p_end}
+{p 8 12 2}{cmd:. capture noisily igras_balance A, brow(br) bcol(bc) }{...}
+{cmd:tolerance(1e-12) iterations(5)}{p_end}
         {cmd:. igras_balance A, brow(br) bcol(bc) tolerance(1e-4)}
         {cmd:. display r(iterations), r(error)}
         {cmd:. igras_balance A, brow(br) bcol(bc) tolerance(1e-12)}
@@ -1182,8 +1220,8 @@ tolerance(1e-12) iterations(5)}{p_end}
         {cmd:  end}
         {cmd:. matrix br = (8.9 \ -6.2)}
         {cmd:. matrix bc = (5.4, -6, 3.3)}
-{p 8 12 2}{cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) get(p)
-update}{p_end}
+        {cmd:. igras full, l2 brow(br) bcol(bc) ival(p1 p2 p3) r(1) }{...}
+{cmd:get(p) update}
         {cmd:. list}
 
         * 6. Hooks and dynamic bounds
@@ -1362,8 +1400,16 @@ source.{p_end}
 {title:Stored results}
 
 {pstd}
-{cmd:igras} stores the results of {helpb tmpinvi} (stage 1; absent with
-{cmd:noimpute}) and the following in {cmd:e()}:
+After {helpb tmpinvi}, {cmd:igras} keeps the first-stage results in
+{cmd:e()}. The command name, command line, title and {cmd:estat} handler
+refer to {cmd:igras}. The seed in {cmd:e(X_seed)} may differ from the
+original fit by the removal of rounding errors near zero. The balanced
+table is {cmd:e(X)}. With {cmd:firststage()}, the original fit is also
+stored under the specified name.
+
+{pstd}
+When there is no imputation, {cmd:igras} replaces any earlier estimates
+in {cmd:e()}. In all cases it stores the following results:
 
 {synoptset 23 tabbed}{...}
 {p2col 5 23 26 2: Scalars}{p_end}
@@ -1380,12 +1426,14 @@ source.{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
 {synopt:{cmd:e(title)}}Imputation-Initialized Generalized RAS{p_end}
 {synopt:{cmd:e(seed_cmd)}}backend of stage 1: {cmd:tmpinvl2},
-       {cmd:tmpinv} or {cmd:none} (after {cmd:noimpute}){p_end}
+       {cmd:tmpinv} or {cmd:none} (no imputation){p_end}
+{synopt:{cmd:e(firststage)}}name of the stored fit of {cmd:tmpinvi},
+       if requested{p_end}
 
 {p2col 5 23 26 2: Matrices}{p_end}
 {synopt:{cmd:e(X)}}balanced table{p_end}
-{synopt:{cmd:e(X_seed)}}seed passed to GRAS (the fit of stage 1, or the
-       supplied table after {cmd:noimpute}){p_end}
+{synopt:{cmd:e(X_seed)}}seed passed to GRAS (imputed, supplied
+       or completed from earlier tables){p_end}
 {synopt:{cmd:e(gras_info)}}the six GRAS scalars above, in the order
        converged, iterations, seed error, row error, column error,
        error{p_end}
@@ -1987,6 +2035,7 @@ Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step
     {browse "https://doi.org/10.3390/math13213476"}.
 
 {marker references}{...}
+
 {title:References}
 
 {p 8 8 2}

@@ -7,8 +7,8 @@ measurements
 
 {title:Syntax}
 
-{p 8 12 2}{cmd:igras_dynamic, ival(}{it:matrix}{cmd:) brow(}{it:vector}{cmd:)
-bcol(}{it:vector}{cmd:)}
+{p 8 12 2}{cmd:igras_dynamic, ival(}{it:matrix}{cmd:)}
+{cmd:brow(}{it:vector}{cmd:) bcol(}{it:vector}{cmd:)}
 [{cmd:history()} {cmd:groups()} {cmd:discount()} {cmd:innovation()}
 {cmd:individual()} {cmd:pooled()} {cmd:robust()} {cmd:reserve()} {cmd:tables()}
 {cmd:prob()} {cmd:mutable()} {cmd:moves()} {cmd:sub()} {cmd:bsub()}
@@ -23,6 +23,7 @@ one per row in row order. {cmd:groups()} pools changes across cells.
 Set the discount and innovation, individual or pooled SDs to control learning.
 {cmd:robust()} preserves part of the base prior; {cmd:reserve()} assigns
 mass to eligible alternatives.
+The multiplier in {cmd:badscale()} must be at least 1.
 
 {pstd}Give possible balanced tables and relative weights in {cmd:tables()}
 and {cmd:prob()}, or use historical forecasts. {cmd:mutable()} identifies
@@ -42,8 +43,8 @@ details.
 {phang2}{cmd:. matrix T = (60,40,40,60\70,30,30,70)}{p_end}
 {phang2}{cmd:. matrix P = (.6,.4)}{p_end}
 {phang2}{cmd:. matrix Q = (1,0,0,0)}{p_end}
-{p 8 12 2}{cmd:. igras_dynamic, ival(V) brow(S) bcol(S) tables(T) prob(P)
-query(Q)}{p_end}{p_end}
+{phang2}{cmd:. igras_dynamic, ival(V) brow(S) bcol(S) tables(T) prob(P) }{...}
+{cmd:query(Q)}{p_end}
 {phang2}{cmd:. matrix list r(acquisition)}{p_end}
 
 {pstd}

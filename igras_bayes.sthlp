@@ -7,8 +7,8 @@ WAPE
 
 {title:Syntax}
 
-{p 8 12 2}{cmd:igras_bayes, ival(}{it:matrix}{cmd:) brow(}{it:vector}{cmd:)
-bcol(}{it:vector}{cmd:)}
+{p 8 12 2}{cmd:igras_bayes, ival(}{it:matrix}{cmd:)}
+{cmd:brow(}{it:vector}{cmd:) bcol(}{it:vector}{cmd:)}
 [{cmd:arow()} {cmd:acol()} {cmd:history()} {cmd:serow()} {cmd:secol()}
 {cmd:sub()} {cmd:bsub()} {cmd:sesub()} {cmd:bounds()} {cmd:zerodiagonal(1)}
 {cmd:source()} {cmd:reportid()} {cmd:pbad()} {cmd:pbadchange()} {cmd:badscale()}
@@ -32,6 +32,8 @@ errors make observations exact. Give limits as lower and upper columns in
 prior. Otherwise the normal model uses {cmd:mean()} and {cmd:sd()}, or
 {cmd:directions()} for joint shocks in place of {cmd:sd()}. Under change,
 {cmd:shift()} changes the mean and {cmd:inflation()} multiplies the SD.
+Specify a multiplier of at least 1. Supply one to four directions in
+{cmd:directions()}. The multiplier in {cmd:badscale()} must exceed 1.
 {cmd:pchange()} sets the probability of change.
 
 {pstd}Positive integer {cmd:source()} and {cmd:reportid()} labels distinguish

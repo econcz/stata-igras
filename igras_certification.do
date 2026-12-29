@@ -54,7 +54,7 @@ forvalues i=1/4 {
 		assert abs(C[1,`k'])<=1e-12*size
 		scalar gap = max(gap,abs(C[1,`k']))
 	}
-	display "FIXTURE `i' " %23.16e cell " " %23.16e gap " " %23.16e ///
+	display "FIXTURE `i' " %23.16e cell " " %23.16e gap " " %23.16e          ///
 		r(error) " " r(iterations)
 	assert cell<2e-11 & r(error)<=1e-12 & mreldif(A`i',original)==0
 }
@@ -95,7 +95,7 @@ igras_balance A, brow(zero) bcol(bc)
 assert r(error)<1e-12
 matrix br = (4\15)
 matrix bc = (5,12,2)
-igras_balance A3, brow(br) bcol(bc) lower(. . . . 12 .) ///
+igras_balance A3, brow(br) bcol(bc) lower(. . . . 12 .)                      ///
 	upper(. . . . 12 .) tol(1e-12)
 assert el(r(X),2,2)==12 & mreldif(r(X),B3)<1e-11
 
@@ -207,7 +207,7 @@ foreach s in 1 2097152 33554432 -2097152 {
 matrix A = (1099511627776,5,-1099511627776)
 matrix br = (8)
 matrix bc = (1099511627776,8,-1099511627776)
-igras_balance A, brow(br) bcol(bc) lower(1099511627776 . -1099511627776) ///
+igras_balance A, brow(br) bcol(bc) lower(1099511627776 . -1099511627776)     ///
 	upper(1099511627776 . -1099511627776)
 assert r(iterations)==1 & r(seed_error)==.375 & el(r(X),1,2)==8
 matrix A = (74954.5,74954.5,-599636 \ 74954,74954,-599632)
@@ -238,7 +238,7 @@ assert r(seed_error)==2^(-33) & r(iterations)==1 & r(error)==0
 capture igras_balance A, brow(A) bcol(b) tol(`tol')
 assert _rc==459
 local bound 1.1641532182693484e-10
-capture igras_balance A, brow(b) bcol(b) tol(`tol') lower(`bound') ///
+capture igras_balance A, brow(b) bcol(b) tol(`tol') lower(`bound')           ///
 	upper(`bound')
 assert _rc==459
 * A rounded product can also hide a strict violation: 5 * double(.3) < 1.5.
@@ -307,7 +307,7 @@ foreach engine in l2 python {
 	matrix S = e(X)
 	igras_balance S, brow(br) bcol(bc) tolerance(1e-12)
 	matrix H = r(X)
-	quietly igras full, `opts' grastolerance(1e-12) grasiterations(1000) ///
+	quietly igras full, `opts' grastolerance(1e-12) grasiterations(1000)     ///
 		get(y`engine') double
 	assert mreldif(S,e(X_seed))<1e-12 & mreldif(H,e(X))<1e-12
 	mkmat y`engine'1 y`engine'2 y`engine'3, matrix(Y)
@@ -327,7 +327,7 @@ foreach engine in l2 python {
 		}
 	}
 	assert seederr<1e-10 & cell<1e-10
-	display "ANALYTIC `engine' " %15.8e seederr " " %15.8e cell " " %15.8e ///
+	display "ANALYTIC `engine' " %15.8e seederr " " %15.8e cell " " %15.8e   ///
 		e(gras_error)
 }
 clear
@@ -339,7 +339,7 @@ generate double p3 = cond(_n==2,3,.)
 matrix bc = (5.4,-6.1,1.1)
 foreach engine in l2 python {
 	foreach model in "full" "3 3" {
-		local spec `model' if _n!=3 in 2/4, brow(rv) bcol(bc) ///
+		local spec `model' if _n!=3 in 2/4, brow(rv) bcol(bc)                ///
 			ival(p1 p2 p3) `engine'
 		quietly tmpinvi `spec'
 		matrix S = e(X)
@@ -348,7 +348,7 @@ foreach engine in l2 python {
 		matrix H = r(X)
 		quietly igras `spec' grastol(1e-12) get(p1 p2 p3) update double
 		assert mreldif(S,e(X_seed))<1e-11 & mreldif(H,e(X))<1e-11
-		assert e(gras_iterations)>0 & e(gras_converged)==1 & ///
+		assert e(gras_iterations)>0 & e(gras_converged)==1 &                 ///
 			e(gras_error)<=1e-12
 		assert e(check_residual)==residual & e(sample)==inlist(_n,2,4)
 		assert p3==3 & p1==4 in 2
@@ -385,19 +385,19 @@ forvalues j=2/4 {
 scalar lo = ".25 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
 scalar hi = ".25 . . . . . . . . . . . . . . ."
 foreach engine in l2 python {
-	quietly igras full, `engine' brow(d) bcol(c) ival(prior*) ilower(lo) ///
+	quietly igras full, `engine' brow(d) bcol(c) ival(prior*) ilower(lo)     ///
 		iupper(hi)
 	assert el(e(X),1,1)==.25 & e(gras_error)<=1e-10
 	quietly igras full, `engine' brow(d) bcol(c) lower(0) exactdiagonal
 	forvalues i=1/4 {
 		assert el(e(X),`i',`i')==0
 	}
-	quietly bysort group: igras full, brow(t) bcol(t) `engine' ///
+	quietly bysort group: igras full, brow(t) bcol(t) `engine'               ///
 		get(y`engine') double
 	assert abs(y`engine'1-.5)<1e-12 & abs(y`engine'2-.5)<1e-12
 	assert e(sample)==(group==2)
 	quietly replace y`engine'1=-9
-	quietly igras full if group==1, brow(t) bcol(t) `engine' ///
+	quietly igras full if group==1, brow(t) bcol(t) `engine'                 ///
 		get(y`engine') replace
 	assert abs(y`engine'1-cond(group==1,.5,-9))<1e-10
 }
@@ -417,7 +417,7 @@ assert _rc==459
 capture confirm variable bad1
 assert _rc==111
 program drop igras_cert_flag
-quietly igras full, alpha(1) brow(total) bcol(t) ///
+quietly igras full, alpha(1) brow(total) bcol(t)                             ///
 	preestimation(generate double total=1) get(out)
 assert "`e(seed_cmd)'"=="tmpinvl2" & e(gras_iterations)==0
 capture confirm variable total
@@ -428,7 +428,7 @@ program define igras_cert_targets
 	matrix changed = (2,2,2,2)
 end
 matrix changed = (1,1,1,1)
-quietly igras full, l2 brow(t) bcol(changed) ///
+quietly igras full, l2 brow(t) bcol(changed)                                 ///
 	postestimation(igras_cert_targets) get(snap) double
 assert el(changed,1,1)==2 & t==1
 assert e(gras_iterations)==0 & abs(snap1-.25)<1e-12
@@ -452,6 +452,25 @@ foreach engine in l2 python {
 	quietly igras, `engine' reduced(1)
 	assert mreldif(S,e(X_seed))<1e-12 & mreldif(H,e(X))<1e-12
 	assert e(sample)==1
+	quietly igras 3 3, `opts' firststage(older)
+	estimates store balanced
+	foreach cmd in "corr" "corr, reduced(1)" "ttest, samplesize(30) seed(1)" {
+		quietly estat `cmd'
+		assert "`e(cmd)'"=="igras" & "`e(firststage)'"=="older"
+		assert mreldif(S,e(X_seed))<1e-12 & mreldif(H,e(X))<1e-12
+		assert e(sample)==1
+	}
+	confirm matrix e(nrmse_ttest)
+	capture estat corr, reduced(999)
+	assert _rc!=0
+	assert "`e(cmd)'"=="igras" & mreldif(H,e(X))<1e-12
+	quietly estimates restore older
+	assert mreldif(S,e(X))<1e-12 & e(sample)==1
+	quietly estat corr
+	confirm matrix e(rmsa_i)
+	quietly estimates restore balanced
+	assert "`e(cmd)'"=="igras" & mreldif(H,e(X))<1e-12
+	estimates drop older balanced
 	display "MULTIBLOCK `engine' passed"
 }
 * Pure GRAS: noimpute balances the complete table in ival() without tmpinvi.
@@ -467,7 +486,7 @@ matrix A = (4,-1,3 \ 1,-5,-2)
 matrix W = (8,-.25,6 \ .5,-5,-4)
 igras_balance A, brow(pr) bcol(pc) tolerance(1e-12)
 matrix H = r(X)
-igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12) ///
+igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3) grastol(1e-12)       ///
 	get(b) double
 assert mreldif(e(X),H)==0 & mreldif(e(X_seed),A)==0 & mreldif(e(X),W)<1e-10
 assert "`e(seed_cmd)'"=="none" & "`e(cmd)'"=="igras" & e(sample)==(w==1)
@@ -479,7 +498,7 @@ foreach opt in reduced(1) l2 python {
 	capture igras, `opt'
 	assert _rc==198
 }
-foreach opt in l2 python r(1) alpha(1) i(1) j(1) update ///
+foreach opt in l2 python r(1) alpha(1) i(1) j(1) update                      ///
 	preestimation(display) postestimation(display) {
 	capture igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3) `opt'
 	assert _rc==198 & "`e(cmd)'"==""
@@ -490,6 +509,15 @@ capture igras full if w, noimpute brow(pr) bcol(pc)
 assert _rc==198
 * A command with noimpute is never a replay of older results.
 igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)
+assert "`e(cmdline)'"=="igras full if w, noimpute brow(pr) bcol(pc) ival(a1-a3)"
+preserve
+keep if w
+igras, noimpute brow(pr) bcol(pc) ival(a1-a3)
+local call "igras, noimpute brow(pr) bcol(pc) ival(a1-a3)"
+assert "`e(cmdline)'"=="`call'"
+quietly igras
+assert "`e(cmdline)'"=="`call'"
+restore
 capture igras, noimpute ival(a1-a3)
 assert _rc==198 & "`e(cmd)'"==""
 * Existing values cannot survive in the export of a pure table.
@@ -512,7 +540,7 @@ foreach t in 1e-10 1e-12 {
 	scalar k = r(iterations)
 	scalar gap = r(row_error)
 	log close missed
-	mata: st_numscalar("hit", ///
+	mata: st_numscalar("hit",                                                ///
 		any(strpos(cat("`warnlog'"),"misses its target"):>0))
 	if "`t'"=="1e-10" assert hit & k==0 & mreldif(H,small)==0
 	else assert !hit & gap<1e-6
@@ -716,7 +744,7 @@ mata: igras_cert_near(st_matrix("e(X)"):==0,zero,0,"zeros of the table")
 foreach name in negative_cells empty_lines zero_diagonal cell_limit {
 	mata: igras_cert_case(saved,"`name'")
 	quietly igras full, `opts'
-	mata: igras_cert_near(sign(st_matrix("e(X)")), ///
+	mata: igras_cert_near(sign(st_matrix("e(X)")),                           ///
 		sign(st_matrix("e(X_seed)")),0,"signs, `name'")
 }
 mata: igras_cert_case(saved,"exact_subtotals")
@@ -724,12 +752,12 @@ quietly igras full, `opts'
 mata: X = st_matrix("e(X)")
 mata: igras_cert_near(rowsum(X),st_matrix("c_brow"),1e-10,"exact rows")
 mata: igras_cert_near(colsum(X),st_matrix("c_bcol"),1e-10,"exact columns")
-mata: igras_cert_near(st_matrix("c_sub")*colshape(X,1), ///
+mata: igras_cert_near(st_matrix("c_sub")*colshape(X,1),                      ///
 	st_matrix("c_bsub"),1e-10,"exact subtotals")
 mata: igras_cert_case(saved,"user_bounds")
 mata: igras_cert_case(saved,"exact_totals")
 quietly igras full, `opts' bsub(c_bsub) sesub(c_sesub) sub(c_sub)
-mata: igras_cert_near(rowsum(st_matrix("e(X)")),st_matrix("c_brow"),1e-10, ///
+mata: igras_cert_near(rowsum(st_matrix("e(X)")),st_matrix("c_brow"),1e-10,   ///
 	"exact rows with subtotals")
 matrix S = e(rec_rows)
 matrix S = S[1...,"se"]
@@ -742,9 +770,9 @@ mata: X = st_matrix("e(X)")
 mata: V = st_matrix("e(se)")
 mata: igras_cert_case(saved,"gross_error_huber",(3,1,4,2),(5,2,1,4,3),1000)
 quietly igras full, `opts'
-mata: igras_cert_near(st_matrix("e(X)")/1000,X[(3,1,4,2),(5,2,1,4,3)], ///
+mata: igras_cert_near(st_matrix("e(X)")/1000,X[(3,1,4,2),(5,2,1,4,3)],       ///
 	1e-9,"order and units, table")
-mata: igras_cert_near(st_matrix("e(se)")/1000,V[(3,1,4,2),(5,2,1,4,3)], ///
+mata: igras_cert_near(st_matrix("e(se)")/1000,V[(3,1,4,2),(5,2,1,4,3)],      ///
 	1e-9,"order and units, standard errors")
 
 * More information never increases a standard error under gls if both variance
@@ -759,7 +787,7 @@ matrix c_brow = (200,400,200)
 matrix c_bcol = (300,100,100,300)
 matrix c_serow = (5,8,6)
 matrix c_secol = (6,4,5,7)
-local opts ival(v*) brow(c_brow) bcol(c_bcol) serow(c_serow) ///
+local opts ival(v*) brow(c_brow) bcol(c_bcol) serow(c_serow)                 ///
 	secol(c_secol) history(c_h1 c_h2) reports(gls)
 quietly igras full, `opts'
 assert reldif(e(rec_a),e(rec_phi))<1e-12 & e(rec_b)==0
@@ -785,7 +813,7 @@ mata: igras_cert_case(saved,"gross_error_huber")
 matrix rownames c_sub = north south total
 quietly igras full, `opts'
 matrix T = e(rec_subtotals)
-assert "`: rownames T'"=="north south total" & "`: colnames T'"== ///
+assert "`: rownames T'"=="north south total" & "`: colnames T'"==            ///
 	"given se_given estimate change se lower upper weight"
 assert e(rec_rounds)>1 & T[1,8]<1
 forvalues i=1/3 {
@@ -811,7 +839,7 @@ foreach l in .5 5 99.999 "" {
 	else quietly igras full, `opts' reports(gls) level(`l')
 	assert reldif(e(rec_level),`l')<1e-14
 	mata: T = st_matrix("e(rec_rows)") \ st_matrix("e(rec_cols)")
-	mata: igras_cert_near(T[.,7],T[.,3]+T[.,5]*invnormal(.5+`l'/200), ///
+	mata: igras_cert_near(T[.,7],T[.,3]+T[.,5]*invnormal(.5+`l'/200),        ///
 		1e-12,"level(`l')")
 }
 
@@ -819,7 +847,7 @@ foreach l in .5 5 99.999 "" {
 quietly igras full, `opts' get(w) double
 mkmat w*, matrix(W)
 assert mreldif(e(X),W)==0 & "`e(seed_cmd)'"=="none"
-local all X X_seed gras_info se lower upper rec_rows rec_cols ///
+local all X X_seed gras_info se lower upper rec_rows rec_cols                ///
 	rec_subtotals rec_info
 foreach m of local all {
 	matrix k_`m' = e(`m')
@@ -827,10 +855,10 @@ foreach m of local all {
 local before `"`e(rec_route)' `e(rec_reports)' `e(rec_notes)' `e(cmdline)'"'
 igras
 foreach m of local all {
-	mata: igras_cert_near(st_matrix("e(`m')"),st_matrix("k_`m'"),0, ///
+	mata: igras_cert_near(st_matrix("e(`m')"),st_matrix("k_`m'"),0,          ///
 		"replay, `m'")
 }
-assert `"`e(rec_route)' `e(rec_reports)' `e(rec_notes)' `e(cmdline)'"'== ///
+assert `"`e(rec_route)' `e(rec_reports)' `e(rec_notes)' `e(cmdline)'"'==     ///
 	`"`before'"'
 assert "`e(cmd)'"=="igras" & e(rec_updates)==3 & e(sample)==1
 mata: igras_cert_case(saved,"tmpinvi_older_totals")
@@ -891,7 +919,7 @@ matrix ac = J(1,4,1)*A
 clear
 quietly svmat double A, names(v)
 quietly replace v3 = . in 2
-quietly igras full, ival(v*) brow(ar) bcol(ac) arow(ar) acol(ac) ///
+quietly igras full, ival(v*) brow(ar) bcol(ac) arow(ar) acol(ac)             ///
 	history(c_h1 c_h2 c_h3)
 assert mreldif(e(X_seed),A)<1e-10
 
@@ -904,14 +932,14 @@ assert e(rec_updates)==1 & strpos(`"`e(rec_notes)'"',"instead of 3")
 * With exact totals the first two subtotals determine each other.
 mata: igras_cert_case(saved,"rounded_totals")
 quietly igras full, `opts'
-mata: V = st_matrix("e(rec_rows)")[.,5] \ st_matrix("e(rec_cols)")[.,5] \ ///
+mata: V = st_matrix("e(rec_rows)")[.,5] \ st_matrix("e(rec_cols)")[.,5] \    ///
 	st_matrix("e(rec_subtotals)")[.,5]
 mata: igras_cert_near((V:>.2):*(V:<.3),J(12,1,1),0,"rounded totals")
 local exact : subinstr local opts "secol(c_secol) serow(c_serow)" ""
 quietly igras full, `exact'
 mata: V = st_matrix("e(rec_rows)")[.,5] \ st_matrix("e(rec_cols)")[.,5]
 mata: igras_cert_near(V,J(9,1,0),0,"exact totals beside rounded subtotals")
-mata: igras_cert_near(st_matrix("e(rec_subtotals)")[.,5], ///
+mata: igras_cert_near(st_matrix("e(rec_subtotals)")[.,5],                    ///
 	.29:/sqrt((2 \ 2 \ 1)),1e-5,"rounded subtotals")
 
 * An earlier table may predict the older one without error.
@@ -933,7 +961,7 @@ program define igras_cert_fails, eclass
 	local found = _rc
 	quietly log close fails
 	set linesize `width'
-	mata: st_local("hit", ///
+	mata: st_local("hit",                                                    ///
 		strofreal(any(strpos(cat(st_local("out")),st_local("text")):>0)))
 	if `found'!=`rc' | !`hit' | "`e(cmd)'"!="" {
 		display as error "expected `rc' (`text'), found `found'"
@@ -949,14 +977,14 @@ matrix ac = J(1,4,1)*A
 quietly igras full, `opts' arow(ar) acol(ac)
 assert mreldif(e(X),K)==0
 matrix ar = 1.1*ar
-igras_cert_fails 459 "its sums differ" "ival(v*)" ///
+igras_cert_fails 459 "its sums differ" "ival(v*)"                            ///
 	"ival(v*) arow(ar) acol(ac)" "`opts'"
-igras_cert_fails 198 "update needs missing cells" "ival(v*)" ///
+igras_cert_fails 198 "update needs missing cells" "ival(v*)"                 ///
 	"ival(v*) update" "`opts'"
 mata: igras_cert_case(saved,"exact_subtotals")
 matrix c_sub[2,1] = J(1,15,0),J(1,5,1)
 matrix c_bsub[2,1] = 1.1*c_brow[4,1]
-igras_cert_fails 459 "exact subtotal 2 contradicts the totals or the" ///
+igras_cert_fails 459 "exact subtotal 2 contradicts the totals or the"        ///
 	"ival(v*)" "ival(v*)" "`opts'"
 quietly drop _all
 quietly set obs 3
@@ -966,7 +994,7 @@ matrix c_bcol = (61)
 matrix c_h1 = (8 \ 20 \ 30)
 local one ival(v1) brow(c_brow) bcol(c_bcol) secol(1) history(c_h1)
 quietly igras full, `one'
-igras_cert_fails 459 "no table meets the exact totals, exact subtotals" ///
+igras_cert_fails 459 "no table meets the exact totals, exact subtotals"      ///
 	"secol(1)" "secol(1) upperbound(5 . .)" "`one'"
 mata: igras_cert_case(saved,"gross_error_huber")
 matrix c_less = c_sub[1...,2...]
@@ -976,36 +1004,36 @@ matrix c_nrow = -c_brow
 matrix c_ncol = -c_bcol
 local tables history(c_h1 c_h2 c_h3)
 igras_cert_fails 198 "subtotals need bsub()" "sub(c_sub)" "" "`opts'"
-igras_cert_fails 198 "need at least one earlier table" "`tables'" ///
+igras_cert_fails 198 "need at least one earlier table" "`tables'"            ///
 	"l2 r(1) alpha(1)" "`opts'"
-igras_cert_fails 459 "inconsistent grand totals" ///
+igras_cert_fails 459 "inconsistent grand totals"                             ///
 	"secol(c_secol) serow(c_serow)" "" "`opts'"
-igras_cert_fails 198 "sesub() must not be negative" "sesub(c_sesub)" ///
+igras_cert_fails 198 "sesub() must not be negative" "sesub(c_sesub)"         ///
 	"sesub(-1)" "`opts'"
-igras_cert_fails 503 "one row per subtotal" "sub(c_sub)" "sub(c_less)" ///
+igras_cert_fails 503 "one row per subtotal" "sub(c_sub)" "sub(c_less)"       ///
 	"`opts'"
-igras_cert_fails 503 "c_cut must be a complete" "history(c_h1" ///
+igras_cert_fails 503 "c_cut must be a complete" "history(c_h1"               ///
 	"history(c_cut" "`opts'"
-igras_cert_fails 198 "tmpinvi is not used here" "`tables'" ///
+igras_cert_fails 198 "tmpinvi is not used here" "`tables'"                   ///
 	"`tables' l2 alpha(1)" "`opts'"
 igras_cert_fails 198 "acol() must hold 5 numbers" "acol(c_acol)" "" "`opts'"
-igras_cert_fails 459 "cannot be updated to the older totals" ///
+igras_cert_fails 459 "cannot be updated to the older totals"                 ///
 	"arow(c_arow)" "arow(c_more)" "`opts'"
-igras_cert_fails 459 "must have the same sign" "bcol(c_bcol) brow(c_brow)" ///
+igras_cert_fails 459 "must have the same sign" "bcol(c_bcol) brow(c_brow)"   ///
 	"bcol(c_ncol) brow(c_nrow)" "`opts'"
-igras_cert_fails 416 "noimpute requires a complete table" "`tables'" ///
+igras_cert_fails 416 "noimpute requires a complete table" "`tables'"         ///
 	"`tables' noimpute" "`opts'"
-igras_cert_fails 459 "bounds contradict the sign" "`tables'" ///
+igras_cert_fails 459 "bounds contradict the sign" "`tables'"                 ///
 	"`tables' upperbound(0)" "`opts'"
-igras_cert_fails 198 "reports() must be huber, gls or bounded" "`tables'" ///
+igras_cert_fails 198 "reports() must be huber, gls or bounded" "`tables'"    ///
 	"`tables' reports(ols)" "`opts'"
-igras_cert_fails 198 "conflict() must be error or rescale" "`tables'" ///
+igras_cert_fails 198 "conflict() must be error or rescale" "`tables'"        ///
 	"`tables' conflict(mean)" "`opts'"
 foreach bad in 0 100 -5 100.5 . x "90 95" {
-	igras_cert_fails 198 "level() must be a number between 0 and 100" ///
+	igras_cert_fails 198 "level() must be a number between 0 and 100"        ///
 		"`tables'" "`tables' level(`bad')" "`opts'"
 }
-igras_cert_fails 198 "positive grasiterations()" "grasiterations(20000)" ///
+igras_cert_fails 198 "positive grasiterations()" "grasiterations(20000)"     ///
 	"grasiterations(0)" "`opts'"
 program drop igras_cert_fails
 
@@ -1146,11 +1174,11 @@ matrix D = S'
 matrix R = (1000007.5,-999989,20.5)
 matrix C = (6,16,17)
 local fixed 1000000 . . -1000000 . . . . .
-quietly igras_balance S, brow(R) bcol(C) tolerance(1e-6) ///
+quietly igras_balance S, brow(R) bcol(C) tolerance(1e-6)                     ///
 	lowerbound(`fixed') upperbound(`fixed')
 assert r(iterations)>=1 & r(col_error)<2e-5
 local fixed 1000000 -1000000 . . . . . . .
-quietly igras_balance D, brow(C) bcol(R) tolerance(1e-6) ///
+quietly igras_balance D, brow(C) bcol(R) tolerance(1e-6)                     ///
 	lowerbound(`fixed') upperbound(`fixed')
 assert r(iterations)>=1 & r(row_error)<2e-5
 * The errors of the rows and of the columns have their own names.
@@ -1198,8 +1226,8 @@ foreach se in 1e-100 1e100 {
 	quietly igras full, brow(R) bcol(C) `tables' serow(`se')
 	assert !matmissing(e(se))
 }
-foreach bad in "brow(R2) bcol(C) serow(1)" "brow(R) bcol(C2) serow(1)" ///
-	"brow(R) bcol(C) serow(J2)" "brow(R) bcol(C) serow(1) arow(A2) acol(B)" ///
+foreach bad in "brow(R2) bcol(C) serow(1)" "brow(R) bcol(C2) serow(1)"       ///
+	"brow(R) bcol(C) serow(J2)" "brow(R) bcol(C) serow(1) arow(A2) acol(B)"  ///
 	"brow(R) bcol(C) serow(1e-101)" "brow(R) bcol(C) serow(1e101)" {
 	capture igras full, `bad' `tables'
 	assert _rc==198
@@ -1237,25 +1265,25 @@ matrix RM[4,1] = R[4,1]+R[3,1]+1
 matrix CM = C
 matrix CM[1,2] = -1
 matrix CM[1,3] = C[1,3]+C[1,2]+1
-igras_cert_says 459 "row 3 has no free cell but a nonzero exact total" ///
+igras_cert_says 459 "row 3 has no free cell but a nonzero exact total"       ///
 	brow(R) bcol(C) ival(rv*) history(Hr) serow(SR) secol(1)
-igras_cert_says 459 "column 2 has no free cell but a nonzero exact total" ///
+igras_cert_says 459 "column 2 has no free cell but a nonzero exact total"    ///
 	brow(R) bcol(C) ival(cv*) history(Hc) serow(1) secol(SC)
-igras_cert_says 459 "row 3 cannot reach the total" ///
+igras_cert_says 459 "row 3 cannot reach the total"                           ///
 	brow(RM) bcol(C) ival(v1-v4) history(H) serow(SR) secol(1)
-igras_cert_says 459 "column 2 cannot reach the total" ///
+igras_cert_says 459 "column 2 cannot reach the total"                        ///
 	brow(R) bcol(CM) ival(v1-v4) history(H) serow(0) secol(SC)
 local open . . . . . . . . . . . . . . . .
 local low . . . . . . . 1 . . . . . . . .
 local high . . . . . . . -1 . . . . . . . .
-igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C) ///
+igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C)          ///
 	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`low') upperbound(`open')
-igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C) ///
-	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`open') ///
+igras_cert_says 459 "contradict the sign of a cell" brow(R) bcol(C)          ///
+	ival(zv*) history(Hz) serow(1) secol(1) lowerbound(`open')               ///
 	upperbound(`high')
 matrix V = (30)
 matrix W = (1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
-igras_cert_says 198 "need at least one earlier table" brow(R) bcol(C) ///
+igras_cert_says 198 "need at least one earlier table" brow(R) bcol(C)        ///
 	ival(v1-v4) serow(1) secol(1) bsub(V) sesub(1) sub(W)
 drop rv* cv* zv*
 * ival(*) means the variables of the user, not the temporary ones as well.
@@ -1274,7 +1302,7 @@ foreach all in * _all {
 foreach v of varlist v1-v4 {
 	quietly generate double y`v' = cond(_n==2 & "`v'"=="v4",-`v',`v')
 	quietly generate double m`v' = cond(_n==3,-`v',`v')
-	quietly generate double p`v' = ///
+	quietly generate double p`v' =                                           ///
 		cond(inlist(_n,1,3) & inlist("`v'","v1","v2"),.,`v')
 	quietly generate double k`v' = .001*`v'
 	quietly generate double q`v' = .001*p`v'
@@ -1298,24 +1326,24 @@ quietly igras full, `signs'
 matrix E = e(X)
 quietly igras full, `signs' lowerbound(0 `rest') upperbound(`eighth')
 assert mreldif(e(X),E)<1e-12
-igras_cert_says 459 "contradict the sign of a cell" `signs' ///
+igras_cert_says 459 "contradict the sign of a cell" `signs'                  ///
 	lowerbound(`eighth') upperbound(`open')
-igras_cert_says 459 "contradict the sign of a cell" `signs' ///
+igras_cert_says 459 "contradict the sign of a cell" `signs'                  ///
 	lowerbound(`open') upperbound(0 `rest')
 * Without an earlier table the size of the update errors is unknown: a subtotal
 * or a bound that changes cells needs exact numbers.
 matrix W = (1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
 local cells brow(R) bcol(C) ival(v1-v4)
-igras_cert_says 198 "need at least one earlier table" `cells' ///
+igras_cert_says 198 "need at least one earlier table" `cells'                ///
 	serow(0) secol(0) bsub(V) sesub(.5) sub(W)
-igras_cert_says 198 "need at least one earlier table" `cells' ///
+igras_cert_says 198 "need at least one earlier table" `cells'                ///
 	serow(.5) secol(.5) bsub(V) sub(W)
-igras_cert_says 198 "need at least one earlier table" `cells' ///
+igras_cert_says 198 "need at least one earlier table" `cells'                ///
 	serow(.5) secol(.5) lowerbound(`open') upperbound(9 `rest')
 quietly igras full, `cells' serow(0) secol(0) bsub(V) sub(W)
 matrix E = e(X)
 assert reldif(E[1,1]+E[1,2],30)<1e-9
-quietly igras full, `cells' serow(.5) secol(.5) ///
+quietly igras full, `cells' serow(.5) secol(.5)                              ///
 	lowerbound(`open') upperbound(90 `rest')
 assert e(rec_held)==0
 * A complete row or column must have its older total.
@@ -1326,7 +1354,7 @@ matrix B5[1,3] = B[1,3]+5
 local part brow(R) bcol(C) ival(pv*) history(H) serow(1) secol(1)
 quietly igras full, `part' arow(A) acol(B)
 assert !matmissing(e(X))
-igras_cert_says 459 "disagree with the known cells of ival()" ///
+igras_cert_says 459 "disagree with the known cells of ival()"                ///
 	`part' arow(A5) acol(B5)
 * The units of a table do not matter, also if the totals are rescaled.
 matrix CR = 1.02*C
@@ -1353,7 +1381,7 @@ matrix RB = B'
 matrix CA = A'
 quietly igras full, brow(RB) bcol(CA) `tables' serow(1)
 matrix E = e(X)
-quietly igras full, brow(RB) bcol(CA) `tables' serow(1) ///
+quietly igras full, brow(RB) bcol(CA) `tables' serow(1)                      ///
 	grastolerance(1e-10) grasiterations(1000)
 assert mreldif(e(X),E)==0
 quietly igras full, brow(RB) bcol(CA) `tables' serow(1) grastolerance(1e-6)
@@ -1362,24 +1390,24 @@ assert mreldif(e(X),E)>0
 matrix RM = R
 matrix RM[3,1] = 0
 matrix RM[4,1] = R[4,1]+R[3,1]
-igras_cert_says 459 "row 3 cannot reach the total 0 with" ///
+igras_cert_says 459 "row 3 cannot reach the total 0 with"                    ///
 	brow(RM) bcol(C) `tables' serow(SR)
 local gap = (.5-RN[3,1])/4
 matrix CM = CN+J(1,4,`gap')
 matrix RM = RN
 matrix RM[3,1] = .5
-igras_cert_says 459 "row 3 cannot reach the total .5 with" ///
+igras_cert_says 459 "row 3 cannot reach the total .5 with"                   ///
 	brow(RM) bcol(CM) ival(mv*) history(HN) serow(SR) secol(1)
 * The notes count the updates and the cells at a limit.
 matrix HB = 1.02*H
-igras_cert_says 0 "rest on 1 earlier update instead of 3" `cells' ///
+igras_cert_says 0 "rest on 1 earlier update instead of 3" `cells'            ///
 	history(H) serow(1) secol(1)
-igras_cert_says 0 "rest on 2 earlier updates instead of 3" `cells' ///
+igras_cert_says 0 "rest on 2 earlier updates instead of 3" `cells'           ///
 	history(HB H) serow(1) secol(1)
-igras_cert_says 0 "1 cell is at a limit" `cells' history(H) ///
+igras_cert_says 0 "1 cell is at a limit" `cells' history(H)                  ///
 	serow(1) secol(1) lowerbound(`open') upperbound(9 `rest')
-igras_cert_says 0 "2 cells are at a limit" `cells' history(H) ///
-	serow(1) secol(1) lowerbound(`open') ///
+igras_cert_says 0 "2 cells are at a limit" `cells' history(H)                ///
+	serow(1) secol(1) lowerbound(`open')                                     ///
 	upperbound(9 . . . . . . . . . 31 . . . . .)
 * Three earlier updates are enough: then there is no note on their number.
 quietly mkmat v1-v4, matrix(HX)
@@ -1394,7 +1422,7 @@ matrix T6 = J(1,2,0)
 matrix T7 = J(2,2,0)
 quietly igras full, brow(T6) bcol(T6) ival(v1-v2) history(T7)
 assert el(e(rec_info),1,colnumb(e(rec_info),"phi"))==0
-assert `"`e(rec_notes)'"'== ///
+assert `"`e(rec_notes)'"'==                                                  ///
 	`""no earlier update can be judged: no standard errors""'
 * The first column is called column 1.
 quietly replace v1 = cond(_n==1,1,3)
@@ -1402,7 +1430,7 @@ quietly replace v2 = cond(_n==1,2,4)
 quietly mkmat v1 v2, matrix(T7)
 matrix T6 = (3,3)
 matrix T8 = (-1,7)
-igras_cert_says 459 "column 1 cannot reach the total -1 with" ///
+igras_cert_says 459 "column 1 cannot reach the total -1 with"                ///
 	brow(T6) bcol(T8) ival(v1-v2) history(T7)
 * Grand totals of zero have no sign to compare.
 quietly replace v1 = cond(_n==1,3,1)
@@ -1411,13 +1439,13 @@ quietly mkmat v1 v2, matrix(T7)
 matrix T6 = (1,-1)
 matrix T8 = (2,-2)
 local same the grand totals of the older table and of the new totals must have
-igras_cert_says 459 "`same' the same sign" ///
+igras_cert_says 459 "`same' the same sign"                                   ///
 	brow(T6) bcol(T8) ival(v1-v2) history(T7) serow(.1) secol(.1)
 quietly replace v2 = -3 in 2
 quietly mkmat v1 v2, matrix(T7)
 matrix T6 = (2,3)
 matrix T8 = (3,2)
-igras_cert_says 459 "`same' the same sign" ///
+igras_cert_says 459 "`same' the same sign"                                   ///
 	brow(T6) bcol(T8) ival(v1-v2) history(T7) serow(.1) secol(.1)
 * Totals that differ by less than the tolerance of GRAS are not rescaled.
 quietly replace v1 = cond(_n==1,.,3)
@@ -1426,7 +1454,7 @@ matrix T6 = (4,96)
 foreach gap in 5e-9 2e-8 {
 	matrix T8 = (4,96+`gap')
 	quietly igras full, brow(T6) bcol(T8) ival(v1-v2) conflict(rescale)
-	assert (strpos(`"`e(rec_notes)'"',"(rescaled to their mean)")>0)== ///
+	assert (strpos(`"`e(rec_notes)'"',"(rescaled to their mean)")>0)==       ///
 		(`gap'>1e-8)
 }
 * Very precise information: rules that no saved case can hold.
@@ -1439,8 +1467,8 @@ matrix T1 = 1
 local cell brow(T1) bcol(T1) ival(v1) serow(0)
 quietly igras full, `cell' lowerbound(1.0000000005)
 assert reldif(el(e(X),1,1),1.0000000005)<1e-13
-igras_cert_says 459 ///
-	"no table meets the exact totals, exact subtotals and bounds" ///
+igras_cert_says 459                                                          ///
+	"no table meets the exact totals, exact subtotals and bounds"            ///
 	`cell' lowerbound(1.0000005)
 * If no cell of the older table is known, the update before it tells the size
 * of the errors; without one it is unknown.
@@ -1458,10 +1486,10 @@ assert reldif(el(e(rec_info),1,colnumb(e(rec_info),"phi")),.4)<1e-12
 quietly igras full, `blind' history(T3)
 assert el(e(rec_info),1,colnumb(e(rec_info),"phi"))>=.
 igras_cert_says 0 "phi is unknown" `blind' history(T3)
-igras_cert_says 198 "need a known older cell or one more earlier table" ///
+igras_cert_says 198 "need a known older cell or one more earlier table"      ///
 	`blind' history(T3) sub(T5) bsub(12) sesub(.1)
-igras_cert_says 0 ///
-	"an earlier table predicts the next one without error: phi was set to" ///
+igras_cert_says 0                                                            ///
+	"an earlier table predicts the next one without error: phi was set to"   ///
 	`blind' history(T3 T3)
 * A total that is lost in the rounding of much larger ones is named.
 clear
@@ -1536,7 +1564,7 @@ program igras_cert_square
 	}
 	matrix c_brow = J(4,1,400)
 	matrix c_h1 = J(4,4,100)+6*((1\-1\1\-1)*(1,-1,-1,1)+(1\1\-1\-1)*(1,1,-1,-1))
-	igras full, brow(c_brow) bcol(c_brow) ival(v1-v4) history(c_h1) ///
+	igras full, brow(c_brow) bcol(c_brow) ival(v1-v4) history(c_h1)          ///
 		sub(c_sub) bsub(c_bsub) sesub(c_sesub) `0'
 end
 capture program drop igras_cert_hand
@@ -1627,14 +1655,14 @@ scalar g = (T[1,3]-400)/(401-T[1,3])
 quietly igras_cert_hand 401 1e7
 matrix T = e(rec_subtotals)
 scalar wide = T[1,5]^2
-foreach value in 410 420 430 440 460 500 "430 430" "440 440" "440 400" ///
+foreach value in 410 420 430 440 460 500 "430 430" "440 440" "440 400"       ///
 	"440 360" "420 430 460" 1e4 "4e5 403" "403 4e4 398" "700 1000" {
 	foreach se in 4 1 "2 5 9" 150 1e3 "1e5 4 2" "100 1 1" {
 		quietly igras_cert_hand "`value'" "`se'"
 		mata: old = st_matrix("e(rec_subtotals)")
 		foreach share in ".02 .02" ".2 .2" ".05 .3" {
 			quietly igras_cert_hand "`value'" "`se'" doubt(`share')
-			mata: igras_cert_average(old,strtoreal(tokens("`share'")), ///
+			mata: igras_cert_average(old,strtoreal(tokens("`share'")),       ///
 				st_numscalar("g"),st_numscalar("wide"))
 		}
 	}
@@ -1661,7 +1689,7 @@ matrix E = e(se)
 assert mreldif(e(X),K)==0 & mreldif(E,V)>.01
 assert D[1,1]==.02 & D[1,2]==.02 & "`: colnames D'"=="report table"
 assert "`: colnames P'"=="`: colnames T' p_report p_table"
-mata: igras_cert_near(st_matrix("P")[.,(1,2,3,4,8)], ///
+mata: igras_cert_near(st_matrix("P")[.,(1,2,3,4,8)],                         ///
 	st_matrix("T")[.,(1,2,3,4,8)],0,"table with doubt")
 foreach same in doubt(.02) "doubt(.02 .02)" "doubt doubt(.02 .02)" {
 	quietly igras full, `opts' `same'
@@ -1687,7 +1715,7 @@ foreach bad in yes -.1 .51 1 ".1 .1 .1" . ".1 ." ".1 yes" {
 	igras_cert_says 198 "`must'" `opts' doubt(`bad')
 }
 igras_cert_says 198 "`must'" ival(v*) brow(c_brow) bcol(c_bcol) doubt(2)
-igras_cert_says 198 "reports() must be huber, gls or bounded" ///
+igras_cert_says 198 "reports() must be huber, gls or bounded"                ///
 	`opts' reports(best)
 * More than 10 reports of one sum, beside those of other sums and alone
 foreach name in c_sub c_bsub c_sesub {
@@ -1743,12 +1771,12 @@ forvalues j=1/3 {
 matrix c_brow = J(3,1,300)
 matrix c_h1 = (108,92,100\92,108,100\100,100,100)
 mata: st_matrix("c_sub",I(9)[(1\5),.])
-local opts ival(v1-v3) brow(c_brow) bcol(c_brow) history(c_h1) ///
+local opts ival(v1-v3) brow(c_brow) bcol(c_brow) history(c_h1)               ///
 	sub(c_sub) bsub(c_bsub) sesub(c_sesub)
 matrix c_bsub = (1e16\104)
 matrix c_sesub = (1\0)
 local far subtotal 1 is too far from the table
-igras_cert_says 459 "`far' to be used: check its value and its unit" ///
+igras_cert_says 459 "`far' to be used: check its value and its unit"         ///
 	`opts' reports(gls)
 matrix c_bsub = (1e140\104)
 matrix c_sesub = (2\0)
@@ -1777,7 +1805,7 @@ foreach b in -1e201 1e201 {
 	matrix c_bsub = (`b'\100)
 	igras_cert_says 198 "bsub() must be between -1e+200 and 1e+200" `opts'
 }
-igras_cert_says 198 "level() must be a number between 0 and 100" ///
+igras_cert_says 198 "level() must be a number between 0 and 100"             ///
 	`base' noimpute level(150)
 
 * A trial outside the range of the computer cannot meet the bounds.
@@ -1790,7 +1818,7 @@ foreach u in 1e-106 1e-120 {
 	matrix c_brow = J(2,1,2*`u')
 	matrix c_h1 = J(2,2,`u')
 	if `u'==1e-106 {
-		igras_cert_says 459 ///
+		igras_cert_says 459                                                  ///
 			"no table meets the exact totals, exact subtotals and bounds" `opts'
 	}
 	else {
@@ -1816,7 +1844,7 @@ drop _all
 set obs 1
 generate double v1 = 1
 matrix c_one = (1)
-local known ival(v1) brow(c_one) bcol(c_one) history(c_one) ///
+local known ival(v1) brow(c_one) bcol(c_one) history(c_one)                  ///
 	sub(c_one) sesub(1) doubt(1e-323 0)
 quietly igras full, `known' bsub(1)
 matrix P = e(rec_subtotals)
@@ -1837,7 +1865,7 @@ matrix c_h1 = (105,-95\95,105\105,95\105,-95\95,-105)
 matrix c_mask = (1,0,1,1,0,1,0,0,0,0)
 matrix c_sub = (c_mask\c_mask\J(1,10,1)-c_mask)
 matrix c_bsub = (412\367\65)
-quietly igras full, ival(v1-v2) brow(c_brow) bcol(c_bcol) history(c_h1) ///
+quietly igras full, ival(v1-v2) brow(c_brow) bcol(c_bcol) history(c_h1)      ///
 	serow(c_serow) sub(c_sub) bsub(c_bsub) sesub(1e-12) reports(bounded)
 matrix X = (83.5,-83.5\100,100\116.5,83.5\100,-100\100,-100)
 assert mreldif(X,e(X))<1e-10
@@ -1864,7 +1892,7 @@ foreach p in 39 40 41 48 200 {
 	foreach ix in "1,2,3" "3,1,2" "1,2,3,3" {
 		mata: st_matrix("c_sub",st_matrix("c_L")[(`ix'),.])
 		mata: st_matrix("c_bsub",st_matrix("c_b")[(`ix'),.])
-		quietly igras full, ival(v1-v4) brow(c_brow) bcol(c_brow) ///
+		quietly igras full, ival(v1-v4) brow(c_brow) bcol(c_brow)            ///
 			history(c_h1) sub(c_sub) bsub(c_bsub) sesub(0) level(90)
 		matrix X = e(X)
 		assert abs(X[1,1]-1.125)<1e-8
@@ -1894,15 +1922,15 @@ program igras_cert_two
 		matrix c_bsub = c_bsub[2,1]
 		matrix c_sesub = c_sesub[2,1]
 	}
-	local opts ival(v1-v4) brow(c_brow) bcol(c_brow) history(c_h1) ///
+	local opts ival(v1-v4) brow(c_brow) bcol(c_brow) history(c_h1)           ///
 		sub(c_sub) bsub(c_bsub) sesub(c_sesub) doubt
 	if "`only'"=="far" {
-		igras_cert_says 459 "doubt: subtotal 1 is too far from the table," ///
+		igras_cert_says 459 "doubt: subtotal 1 is too far from the table,"   ///
 			`opts'
 	}
 	else if "`only'"=="large" {
-		igras_cert_says 459 ///
-	"doubt: the standard error of subtotal 1 is too large for the table," ///
+		igras_cert_says 459                                                  ///
+	"doubt: the standard error of subtotal 1 is too large for the table,"    ///
 			`opts'
 	}
 	else igras full, `opts'
@@ -1914,7 +1942,7 @@ foreach u in 1 1e-6 {
 	foreach p of numlist 4 6 9 12/24 40 60 {
 		quietly igras_cert_two 1e`p' `u' 4
 		mata: T = st_matrix("e(rec_subtotals)")
-		mata: igras_cert_near((T[2,(3,5)]/`u',T[2,(9,10)]):/right, ///
+		mata: igras_cert_near((T[2,(3,5)]/`u',T[2,(9,10)]):/right,           ///
 			J(1,4,1),1e-6,"another sum")
 	}
 }
@@ -1926,7 +1954,7 @@ foreach u in 1e-90 1e-80 1e77 1e90 {
 	quietly igras_cert_two 440 `u' 4
 	mata: T = st_matrix("e(rec_subtotals)")
 	foreach i in 3 5 9 10 {
-		mata: igras_cert_near(T[.,`i']/(`i'<9 ? `u' : 1),right[.,`i'], ///
+		mata: igras_cert_near(T[.,`i']/(`i'<9 ? `u' : 1),right[.,`i'],       ///
 			1e-9,"unit `u', column `i'")
 	}
 }
@@ -1943,7 +1971,7 @@ A = A:*(1.1,.95,1\.9,1.05,.9\1,1.1,1.05)
 st_matrix("c_h1",A)
 st_store(.,st_addvar("double",("v1","v2","v3")),A)
 end
-local opts ival(v1-v3) brow(c_brow) bcol(c_bcol) history(c_h1) ///
+local opts ival(v1-v3) brow(c_brow) bcol(c_bcol) history(c_h1)               ///
 	sub(c_sub) bsub(c_bsub) sesub(c_sesub) doubt
 matrix c_sub = (1,1,0,1,1,0,0,0,0\0,1,1,0,1,1,0,0,0)
 matrix c_bsub = (86\104)
@@ -1971,8 +1999,8 @@ matrix c_sub = (1,1,1,J(1,6,0)\J(1,7,0),1,0)
 matrix c_sesub = (10\0)
 foreach p in 0 6 14 20 {
 	matrix c_bsub = (300*1e`p'\100)
-	quietly igras full, ival(v1-v3) brow(c_brow) bcol(c_brow) serow(20) ///
-		secol(20) history(c_h1 c_h2 c_h1 c_h2) sub(c_sub) bsub(c_bsub) ///
+	quietly igras full, ival(v1-v3) brow(c_brow) bcol(c_brow) serow(20)      ///
+		secol(20) history(c_h1 c_h2 c_h1 c_h2) sub(c_sub) bsub(c_bsub)       ///
 		sesub(c_sesub) doubt
 	matrix T = e(rec_subtotals)
 	assert T[2,5]==0 & abs(T[2,3]-100)<1e-7
@@ -1995,7 +2023,7 @@ L[3..4,11] = (1\1)
 st_matrix("c_sub",L)
 end
 matrix c_bsub = (103+1.02e-13\103\1.02e-13\1.02e-13)
-quietly igras full, ival(v1-v4) brow(c_brow) bcol(c_brow) history(c_h1) ///
+quietly igras full, ival(v1-v4) brow(c_brow) bcol(c_brow) history(c_h1)      ///
 	sub(c_sub) bsub(c_bsub) sesub(0)
 mata: X = st_matrix("e(X)")
 mata: igras_cert_near(X[1..2,1..2],(103,97\97,103),1e-9,"large cells")
@@ -2041,7 +2069,7 @@ forvalues k=1/40 {
 	mata: L = mod(7919*`k':+20011*(1::5),65535):+1
 	mata: L = mod(floor(L*(1:/(2:^(0..15)))),2)
 	mata: s = (1 \ 3 \ 8 \ 20 \ .5)[1:+mod(`k':+3*(1::5),5)]
-	mata: b = 100*rowsum(L):* ///
+	mata: b = 100*rowsum(L):*                                                ///
 		(1 \ 1.02 \ .9 \ 1.1 \ .97)[1:+mod(`k'*(1::5)+(1::5),5)]
 	mata: st_matrix("c_sub",L)
 	mata: st_matrix("c_bsub",b)
@@ -2100,9 +2128,9 @@ st_local("high",invtokens(strofreal((x+.7*wide)',"%21.0g")))
 end
 quietly igras full, `opts' lowerbound(`low') upperbound(`high')
 mata: igras_cert_near(colshape(st_matrix("e(X)"),1),x,1e-9,"inside the bounds")
-mata: igras_cert_near(colshape(st_matrix("e(lower)"),1), ///
+mata: igras_cert_near(colshape(st_matrix("e(lower)"),1),                     ///
 	rowmax((low,x-.5*wide)),1e-9,"lower, bounds")
-mata: igras_cert_near(colshape(st_matrix("e(upper)"),1), ///
+mata: igras_cert_near(colshape(st_matrix("e(upper)"),1),                     ///
 	rowmin((high,x+.7*wide)),1e-9,"upper, bounds")
 
 * The printed text shows the doubt, also after a replay.
@@ -2119,7 +2147,7 @@ foreach option in doubt "" {
 		"probability of a wrong report .485, of a wrong sum of the table " + ///
 		".485"):>0)==2*("`option'"=="doubt"))
 	mata: assert(sum(strpos(lines,"Doubt:"):>0)==2*("`option'"=="doubt"))
-	mata: assert(any(strpos(lines,"doubtful subtotals (report or"):>0)== ///
+	mata: assert(any(strpos(lines,"doubtful subtotals (report or"):>0)==     ///
 		("`option'"=="doubt"))
 }
 set linesize `width'

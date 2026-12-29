@@ -14,16 +14,16 @@ program define igras_balance, rclass
 		Author: Ilya Bolotov, MBA, Ph.D.
 		Date: 28 December 2026
 	*/
-	syntax name(name=seed) [if] [in], BROW(string) BCOL(string)            ///
-		[TOLerance(string) ITERations(integer 1000) EXACTdiagonal          ///
+	syntax name(name=seed) [if] [in], BROW(string) BCOL(string)              ///
+		[TOLerance(string) ITERations(integer 1000) EXACTdiagonal            ///
 		 LOWERbound(string) UPPERbound(string)]
 	confirm matrix `seed'
 	// A real-valued syntax option would round the user's decimal macro.
 	if `"`tolerance'"'=="" local tolerance 1e-10
 	confirm number `tolerance'
-	if !inrange(`iterations',1,2147483647) | real("`tolerance'")<=0 | ///
+	if !inrange(`iterations',1,2147483647) | real("`tolerance'")<=0 |        ///
 		real("`tolerance'")>=1 {
-		di as err "GRAS requires positive iterations() and " ///
+		di as err "GRAS requires positive iterations() and "                 ///
 			"tolerance() in (0,1)"
 		exit 198
 	}
@@ -33,7 +33,7 @@ program define igras_balance, rclass
 		if !_rc {
 			matrix `b`side'mat' = `b`side''
 			capture confirm variable `b`side'', exact
-			if !_rc di as txt "note: `b`side'' is a matrix and a " ///
+			if !_rc di as txt "note: `b`side'' is a matrix and a "           ///
 				"variable; b`side'() uses the matrix"
 		}
 		else {
@@ -56,9 +56,9 @@ program define igras_balance, rclass
 		local `side' `numbers'
 	}
 	matrix `x' = `seed'
-	mata: _igras_fit("`x'", "`browmat'", "`bcolmat'", "`info'", ///
+	mata: _igras_fit("`x'", "`browmat'", "`bcolmat'", "`info'",              ///
 		strtoreal(st_local("tolerance")), `iterations', "`exactdiagonal'"!="")
-	matrix colnames `info' = converged iterations seed_error row_error ///
+	matrix colnames `info' = converged iterations seed_error row_error       ///
 		col_error error
 	local j 0
 	foreach s in converged iterations seed_error row_error col_error error {
