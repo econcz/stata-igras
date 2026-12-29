@@ -13,6 +13,23 @@ complete past tables and exact current totals.
 
 Use Stata 16 or later with the package directory and the dependencies of `igras` on the ado path. See `help igras` for the original interface and `help igras_bayes` for the Bayesian estimator. Keep `igras_bayes.mata` with the ado-files. See `help igras_dynamic` for the dynamic estimator.
 
+## Results of both stages
+
+After a fit, `e(X)` is the balanced table, and `igras` typed alone shows the GRAS result again. The first stage is kept as well:
+
+```stata
+igras full, l2 brow(br) bcol(bc) ival(p1-p3) r(1)
+igras                         // the balanced table again
+estat balance                 // targets, totals of the seed and of the result
+estat change, list            // changes from the seed to the balanced table
+igras, firststage             // the fit of tmpinvi
+estat corr                    // postestimation of tmpinvi
+igras, firststage(imputed)    // store the first stage
+estimates restore imputed
+```
+
+`estat balance` and `estat change` describe the GRAS stage. Every other `estat` subcommand goes to `tmpinvi`. `igras, firststage` replays the results of `tmpinvi`; for a reduced model, `reduced(#)` selects the block. `igras, firststage(name)` stores the estimates of `tmpinvi` under a new name, and the same option can be given with the fit.
+
 ## Certification
 
 The dataset `igras_checks.dta` contains the inputs and expected results
